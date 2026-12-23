@@ -34,7 +34,7 @@ const SECTIONS: NavItem[] = [
   { href: '/media/documents', label: 'Documents', short: 'Files', Icon: FolderIcon },
 ]
 
-/** "Your library": the sidebar's second group; on phones it lives behind the top bar's More button. */
+/** "Your library": the sidebar's second group; on phones it lives behind the top bar's profile button. */
 const LIBRARY: NavItem[] = [
   { href: '/media/favorites', label: 'Favorites', Icon: HeartIcon },
   { href: '/media/collections', label: 'Collections', Icon: CollectionsIcon },
@@ -70,13 +70,15 @@ function onSamePageClick(e: React.MouseEvent<HTMLAnchorElement>, href: string) {
   window.scrollTo({ top: 0 })
 }
 
-const glassBtn = 'grid h-[54px] w-[54px] shrink-0 place-items-center rounded-[14px] border border-white/[0.08] bg-white/[0.04] text-white/80 transition-colors hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'
+const barBtn = 'grid h-11 w-11 shrink-0 place-items-center rounded-full text-white/85 transition-colors hover:bg-white/[0.08] active:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'
 
 /**
  * Media chrome, the same shape as the Home app's: from md a sidebar (74px icon rail
  * until xl, the 232px labelled sidebar from there; pages follow through `--rail`), and
- * on phones a top bar that scrolls with the page (app switch, Search, More) plus a fixed
- * bottom tab bar with every section.
+ * on phones a slim top bar (app switch, Search, and the profile, which opens "Your library"
+ * and settings) plus a fixed bottom tab bar with every section. The top bar stays put; it
+ * is clear over the artwork at the top of a page and turns to glass once content scrolls
+ * under it. Its height is `--topbar`, which includes the iPhone's status bar area.
  */
 export function MediaRail({ onSearch }: { onSearch: () => void }) {
   const pathname = usePathname()
@@ -84,6 +86,13 @@ export function MediaRail({ onSearch }: { onSearch: () => void }) {
   const { activeProfile } = useMediaProfile()
   const pickCount = pickList.length
   const [moreOpen, setMoreOpen] = useState(false)
+  const [scrolled, setScrolled] = useState(false)
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
   // Shortcut hint resolves after mount — the platform sniff would mismatch SSR markup.
   const [shortcut, setShortcut] = useState('')
   /* eslint-disable react-hooks/set-state-in-effect */
@@ -121,11 +130,15 @@ export function MediaRail({ onSearch }: { onSearch: () => void }) {
 
   return (
     <>
-      {/* ── Phone top bar (in flow: it scrolls away with the page) ── */}
-      <div className="flex items-center gap-2 px-4 pt-3 md:hidden">
-        <AppSwitch current="media" className="flex-1" />
-        <button type="button" onClick={onSearch} aria-label="Search" className={glassBtn}>
-          <SearchIcon className="h-5 w-5" />
+      {/* ── Phone top bar ── */}
+      <div
+        className={`sticky top-0 z-[35] flex h-[var(--topbar)] items-center gap-0.5 border-b px-2 pt-[env(safe-area-inset-top)] transition-colors duration-300 md:hidden ${
+          scrolled ? 'border-white/10 bg-black/55 backdrop-blur-xl backdrop-saturate-150' : 'border-transparent'
+        }`}
+      >
+        <AppSwitch current="media" layout="menu" className="mr-auto" />
+        <button type="button" onClick={onSearch} aria-label="Search" className={barBtn}>
+          <SearchIcon className="h-[22px] w-[22px]" />
         </button>
         <button
           type="button"
@@ -133,10 +146,10 @@ export function MediaRail({ onSearch }: { onSearch: () => void }) {
           aria-label={pickCount > 0 ? `Library and settings (${pickCount} in picker list)` : 'Library and settings'}
           aria-haspopup="dialog"
           aria-expanded={moreOpen}
-          className={`relative ${glassBtn} ${moreActive ? 'text-accent' : ''}`}
+          className={`relative ${barBtn}`}
         >
-          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg>
-          {pickCount > 0 && <CountBadge count={pickCount} className="absolute right-1.5 top-1.5 h-4 min-w-4 px-1 text-[9px]" />}
+          <span className={`grid h-8 w-8 place-items-center rounded-full bg-white/[0.14] text-sm font-bold text-accent-soft ring-1 ${moreActive ? 'ring-accent' : 'ring-white/10'}`}>{activeProfile}</span>
+          {pickCount > 0 && <CountBadge count={pickCount} className="absolute right-0.5 top-0.5 h-4 min-w-4 px-1 text-[9px]" />}
         </button>
       </div>
 

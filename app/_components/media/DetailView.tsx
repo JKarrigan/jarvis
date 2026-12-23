@@ -120,7 +120,7 @@ export function DetailView({
             exit={{ opacity: 0 }}
             onClick={toggleAmbientMute}
             aria-label={ambientMuted ? 'Unmute ambient audio' : 'Mute ambient audio'}
-            className="absolute right-4 top-3 z-50 grid h-10 w-10 place-items-center rounded-full border border-white/10 bg-black/45 text-ink backdrop-blur-xl transition hover:bg-white/10"
+            className="absolute right-4 top-3 z-20 grid h-10 w-10 md:z-50 place-items-center rounded-full border border-white/10 bg-black/45 text-ink backdrop-blur-xl transition hover:bg-white/10"
           >
             {ambientMuted ? <IconMuted /> : <IconVolume />}
           </motion.button>

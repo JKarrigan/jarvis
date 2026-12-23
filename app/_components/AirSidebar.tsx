@@ -165,7 +165,7 @@ export function AirSidebar() {
   return (
     <>
       {/* ── Phone top bar (in flow: it scrolls away with the page) ── */}
-      <div className="px-4 pt-3 md:hidden">
+      <div className="px-4 pt-[calc(env(safe-area-inset-top)+12px)] md:hidden">
         <AppSwitch current="air" />
       </div>
 

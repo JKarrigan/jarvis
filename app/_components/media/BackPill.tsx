@@ -9,7 +9,7 @@ import { ChevronLeftIcon } from './icons'
  * (`--rail` follows the sidebar's width). Goes back in history when there is in-app history, else to
  * `fallbackHref` (a deep link or fresh tab has nothing to go back to).
  */
-export function BackPill({ fallbackHref, className = 'z-50' }: { fallbackHref: string; className?: string }) {
+export function BackPill({ fallbackHref, className = 'z-20 md:z-50' }: { fallbackHref: string; className?: string }) {
   const back = useBack(fallbackHref)
   return (
     <button

@@ -60,8 +60,9 @@ function Segments({ current, className = '' }: { current: AppKey; className?: st
  * both. The menu is portalled to <body> and positioned from the button, because the
  * sidebar clips its overflow (and the Media sidebar's backdrop filter would trap a
  * fixed-position child). Neutral colours, since it renders outside the Reel theme root.
+ * `labelled` is the phone version: the app's name beside its chip, sized to its content.
  */
-function AppMenu({ current, className = '' }: { current: AppKey; className?: string }) {
+function AppMenu({ current, labelled = false, className = '' }: { current: AppKey; labelled?: boolean; className?: string }) {
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -105,7 +106,7 @@ function AppMenu({ current, className = '' }: { current: AppKey; className?: str
   return (
     // The 54px slot matches the open sidebar's two-segment control, so nothing below
     // moves on toggle; the button inside is the same 44px row as the nav links.
-    <div className={`h-[54px] items-center ${className}`}>
+    <div className={`${labelled ? 'h-11' : 'h-[54px]'} items-center ${className}`}>
       <button
         ref={buttonRef}
         type="button"
@@ -114,13 +115,14 @@ function AppMenu({ current, className = '' }: { current: AppKey; className?: str
         aria-haspopup="menu"
         aria-expanded={open}
         title="Switch app"
-        className={`flex h-11 w-full items-center justify-center gap-[3px] rounded-[10px] transition-colors hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${open ? 'bg-white/[0.1]' : ''}`}
+        className={`flex h-11 items-center rounded-[10px] ${labelled ? 'gap-2 px-2' : 'w-full justify-center gap-[3px]'} transition-colors hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${open ? 'bg-white/[0.1]' : ''}`}
       >
         {/* No box of its own: the app's chip and the chevron are centred as a pair, so
             the highlight has the same space to the left of the chip as to the right of the chevron. */}
         <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-lg text-zinc-900 ${active.chip}`}>
           <active.Glyph size={13} />
         </span>
+        {labelled && <span className="text-[17px] font-bold tracking-[-0.01em] text-white">{active.label}</span>}
         <svg aria-hidden="true" className={`shrink-0 text-zinc-400 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} width="9" height="9" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
           <path d="M5 7.5l5 5 5-5" />
         </svg>
@@ -183,13 +185,15 @@ function AppMenu({ current, className = '' }: { current: AppKey; className?: str
  * `layout="row"` is always the labelled two-segment control. `layout="rail"` is that
  * control while the sidebar is open (`wide:`) and a one-button dropdown on the narrow
  * rail. Both are the same height, so nothing below moves when the sidebar toggles.
+ * `layout="menu"` is that dropdown with the app's name, for the Media top bar on phones.
  * Colours are white-alpha so it sits on both the neutral Home chrome and every Reel theme.
  */
 export function AppSwitch({ current, layout = 'row', className = '' }: {
   current: AppKey
-  layout?: 'row' | 'rail'
+  layout?: 'row' | 'rail' | 'menu'
   className?: string
 }) {
+  if (layout === 'menu') return <AppMenu current={current} labelled className={`flex ${className}`} />
   if (layout === 'row') return <Segments current={current} className={`flex ${className}`} />
   return (
     <>

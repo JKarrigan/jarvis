@@ -98,7 +98,7 @@ export function HomeHero({ titles }: { titles: ReelTitle[] }) {
 
   return (
     <section
-      className="relative -mt-px h-[62vh] max-h-[660px] min-h-[420px] w-full overflow-hidden"
+      className="relative -mt-[calc(var(--topbar)+1px)] h-[calc(62vh+var(--topbar))] max-h-[660px] min-h-[420px] w-full overflow-hidden"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
     >
@@ -116,7 +116,8 @@ export function HomeHero({ titles }: { titles: ReelTitle[] }) {
         </motion.div>
       </AnimatePresence>
 
-      {/* Scrims (static, above the swapping backdrop) */}
+      {/* Scrims (static, above the swapping backdrop). On phones the artwork runs up behind the top bar. */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/65 to-transparent md:hidden" />
       <div className="pointer-events-none absolute inset-0" style={{ background: 'linear-gradient(90deg, rgba(8,6,13,0.95), rgba(8,6,13,0.6) 45%, transparent 80%)' }} />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-40" style={{ background: 'linear-gradient(180deg, transparent, #0a0810)' }} />
 
