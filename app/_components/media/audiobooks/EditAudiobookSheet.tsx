@@ -69,14 +69,18 @@ export function EditAudiobookSheet({ book, onClose }: { book: AudiobookDetail; o
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
+    // Only what was changed here: this page may be older than what is saved now (edited on
+    // another device, or looked up since), and untouched fields must not undo that.
+    const nextYear = year.trim() ? Number(year) : null
+    const edit: AudiobookEdit = {
+      ...(narrator !== (book.narrator ?? '') ? { narrator } : {}),
+      ...(synopsis !== (book.synopsis ?? '') ? { synopsis } : {}),
+      ...(nextYear !== (book.year ?? null) ? { year: nextYear } : {}),
+      ...(multi && names !== book.chapters.map(c => c.title).join('\n') ? { chapterTitles: lines.slice(0, book.chapters.length) } : {}),
+    }
+    if (Object.keys(edit).length === 0) { onClose(); return }
     setBusy(true)
     setFailed(false)
-    const edit: AudiobookEdit = {
-      narrator,
-      synopsis,
-      year: year.trim() ? Number(year) : null,
-      ...(multi ? { chapterTitles: lines.slice(0, book.chapters.length) } : {}),
-    }
     try {
       const res = await fetch(`/api/jellyfin/audiobooks/${encodeURIComponent(book.id)}`, {
         method: 'PATCH',
