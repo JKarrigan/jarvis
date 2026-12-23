@@ -77,6 +77,7 @@ What an event is called, how serious it is and how it is worded all come from **
 | `JELLYFIN_USER` / `JELLYFIN_PASSWORD` | Dashboard user the frontend authenticates as (token cached server-side) |
 | `PHOTOS_ROOT` | Photo library (on the Pi: a mounted NAS share, e.g. `/mnt/nas/photo`; default `$FILES_ROOT/Photos`) — `lib/photos/config.ts` |
 | `PHOTOS_CACHE` | Local cache for derived thumbnails/previews/posters (default: `.photos-cache` in cwd; disposable) |
+| `AUDIOBOOKS_ROOT` | Jellyfin's audiobooks folder on the NAS (on the Pi `/mnt/nas/audiobooks`); enables Add audiobook, unset hides it — `lib/audiobookUpload.ts` |
 | `JELLYFIN_API_KEY` | Alternative to user/password (admin-wide; server-side only). Optional `JELLYFIN_USER_ID` selects the user for user-scoped calls |
 
 All variables are documented in `.env.example`. When no `JELLYFIN_URL` is set in development, `lib/jellyfinServer.ts` serves mock data so the media UI still renders (`MEDIA_MOCK=1` forces it).
@@ -90,6 +91,8 @@ The same credits drive the library pages (`library.tsx`, spec in `docs/media-lib
 ### Audiobooks
 
 Audiobooks are a separate model from movies/TV (`Audiobook*` types, not `ReelTitle`) — `lib/jellyfinAudiobooks.ts` reads Jellyfin `AudioBook` items (a **Books** library, one M4B per book). Jellyfin 10.11 does not return chapter markers for audiobooks, so they are read with `ffprobe` over the Direct Play stream and cached in the SQLite `settings` table (`audiobook.chapters.<id>.<size>`); Jellyfin's own `Chapters` win if a future release provides them. Playback is *not* `JellyfinPlayer`: `app/_components/media/audiobooks/AudiobookPlayer.tsx` is a provider mounted in `MediaShell` (outside `PageTransition`) that owns a single `<audio>` element so a book keeps playing across navigation; `PlayerChrome.tsx` renders the docked mini player and the full now-playing sheet. Resume position lives in Jellyfin (progress reported through `/api/jellyfin/report`); only the loaded book id, speed and volume are in `localStorage` (`reel.audiobook.v1`).
+
+**Adding audiobooks from the app** (`AddAudiobookSheet.tsx`, `uploadClient.ts` → `app/api/jellyfin/audiobooks/upload/**` → `lib/audiobookUpload.ts`; the button shows only when `AUDIOBOOKS_ROOT` is set). The file goes up in 8 MiB PUTs, not one request: Node ends any request after 5 minutes (`requestTimeout`), and a piece can be retried because it is written at its offset. Pieces collect in `AUDIOBOOKS_ROOT/.uploads/<uuid>.<ext>.part` (cleared after a day), `ffprobe` reads title / author / chapters / cover for the form, and saving renames it to `Author/Title/Title.ext` (never overwrites, reuses folders that differ only in capitals; name rules in the pure `lib/audiobookNames.ts`), then posts `/Library/Refresh` (needs a Jellyfin admin). Saved books wait in the `settings` key `audiobook.uploads` (48 h) while `watchUploads()` polls Jellyfin; once the item has a runtime (its tags have been read) the confirmed title and author are written onto the Jellyfin item, never into the file. The mount guard accepts `AUDIOBOOKS_ROOT` or its parent as the mount point.
 
 ### Books (reading)
 

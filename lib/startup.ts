@@ -2,6 +2,7 @@ import 'server-only'
 import { getSetting, mergeDuplicateEvents, pruneEvents, pruneReadings, pruneRollups, refreshStoredEvents } from './db'
 import { initEventDetection, normalizeDeviceHost, scheduleRollup, scheduleTraceBackfill, startPoller } from './poller'
 import { startPhotoScheduler } from './photos/scan'
+import { watchUploads } from './audiobookUpload'
 
 /**
  * Server-side background work, started once per server process from
@@ -90,5 +91,12 @@ export function startBackgroundJobs(): void {
     startPhotoScheduler()
   } catch (err) {
     console.error('[startup] photo scanner failed to start', err)
+  }
+
+  // Audiobooks added from the app that Jellyfin hadn't listed yet before a restart.
+  try {
+    watchUploads()
+  } catch (err) {
+    console.error('[startup] audiobook upload watcher failed to start', err)
   }
 }

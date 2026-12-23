@@ -8,6 +8,7 @@ and keeps only disposable state (thumbnail cache, SQLite index).
 NAS (192.168.1.58)                 Pi (192.168.1.17, wired)
   /volume1/photo      ──NFS──▶  /mnt/nas/photo      = PHOTOS_ROOT
   /volume1/documents  ──NFS──▶  /mnt/nas/documents  = FILES_ROOT
+  /volume1/media/audiobooks ─NFS▶ /mnt/nas/audiobooks = AUDIOBOOKS_ROOT
   Jellyfin :8096      ──HTTP─▶  JELLYFIN_URL
                                  ~/.cache/home-photos = PHOTOS_CACHE (local)
                                  ~/.cache/home-files  = FILES_CACHE (local)
@@ -102,6 +103,45 @@ The old Files browser pointed `FILES_ROOT` at `/mnt/nas`; anything you kept
 there that belongs in Documents can be moved into the new share from Finder
 (SMB) or with `mv` on the NAS.
 
+## 2c. Audiobooks folder (the Add audiobook button)
+
+Books → Listen has an **Add audiobook** button once the Pi can write to the
+folder Jellyfin reads audiobooks from. Only that folder is mounted, so the app
+cannot touch movies or TV.
+
+1. On the Synology, **Control Panel → Shared Folder → media → Edit → NFS
+   Permissions → Create**: the same settings as `photo` (hostname
+   `192.168.1.17`, Read/Write, "Map all users to admin", asynchronous). Check
+   the mount path at the bottom; the steps below assume `/volume1/media`.
+2. On the Pi:
+
+   ```bash
+   sudo mkdir -p /mnt/nas/audiobooks
+   ```
+
+   Add to `/etc/fstab` (one line):
+
+   ```
+   192.168.1.58:/volume1/media/audiobooks  /mnt/nas/audiobooks  nfs  defaults,_netdev,soft,timeo=30,retrans=2,noatime,nofail  0  0
+   ```
+
+   ```bash
+   sudo systemctl daemon-reload
+   sudo mount -a
+   ls /mnt/nas/audiobooks   # should list your author folders
+   touch /mnt/nas/audiobooks/.write-test && rm /mnt/nas/audiobooks/.write-test
+   ```
+
+3. In `.env.local` (step 4): `AUDIOBOOKS_ROOT=/mnt/nas/audiobooks`.
+4. Starting a scan needs a Jellyfin administrator. If the dialog says Jellyfin
+   didn't start a scan, turn on **Dashboard → Users → *user* → Allow this user to
+   manage the server** (media deletion can stay off). Without it, uploads are
+   still saved and appear after Jellyfin's own scheduled scan.
+
+If the NAS refuses to mount the subfolder, mount the whole share at
+`/mnt/nas/media` instead and set `AUDIOBOOKS_ROOT=/mnt/nas/media/audiobooks`; the
+offline guard accepts both.
+
 ## 3. ffmpeg 7.1 or newer
 
 Checked 2026-10-31: the Pi runs Debian 13 (trixie) with ffmpeg 7.1.3 and Node
@@ -132,6 +172,7 @@ NAS_REQUIRE_MOUNT=1                             # roots must be mounted NAS shar
 FILES_CACHE=/home/joey/.cache/home-files
 PHOTOS_ROOT=/mnt/nas/photo
 PHOTOS_CACHE=/home/joey/.cache/home-photos
+AUDIOBOOKS_ROOT=/mnt/nas/audiobooks             # step 2c; leave out to hide Add audiobook
 FFMPEG_PATH=/home/joey/opt/ffmpeg-7.1-arm64-static/ffmpeg     # if you did 3a
 FFPROBE_PATH=/home/joey/opt/ffmpeg-7.1-arm64-static/ffprobe
 JELLYFIN_URL=http://192.168.1.58:8096

@@ -6,7 +6,8 @@ import { AnimatePresence, motion } from 'framer-motion'
 import type { Audiobook } from '../types'
 import { FilterDropdown } from '../FilterDropdown'
 import { SectionHeader } from '../ReelCards'
-import { CheckIcon, ListIcon, PlaySolidIcon } from '../icons'
+import { CheckIcon, ListIcon, PlaySolidIcon, PlusIcon } from '../icons'
+import { AddAudiobookSheet } from './AddAudiobookSheet'
 import { useAudiobookPlayer, useBookPosition, useBookRate } from './AudiobookPlayer'
 import { Cover } from './parts'
 import { length, timeLeft } from './format'
@@ -148,7 +149,9 @@ function sortBooks(books: Audiobook[], sort: Sort): Audiobook[] {
   return by
 }
 
-export function AudiobooksView({ books }: { books: Audiobook[] }) {
+/** `canAdd`: this server knows where the audiobooks folder is (AUDIOBOOKS_ROOT). */
+export function AudiobooksView({ books, canAdd }: { books: Audiobook[]; canAdd: boolean }) {
+  const [adding, setAdding] = useState(false)
   const [group, setGroup] = useState<Group>('all')
   const [sort, setSort] = useState<Sort>('added')
   const hasNarrators = books.some(b => b.narrator)
@@ -181,8 +184,8 @@ export function AudiobooksView({ books }: { books: Audiobook[] }) {
           <h1 className="text-[34px] font-[800] tracking-[-0.02em] text-ink">Books</h1>
           <BooksSwitch active="listen" />
         </div>
-        {books.length > 0 && (
-          <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {books.length > 0 && (
             <div className="flex gap-0.5 rounded-[14px] border border-border bg-surface p-1">
               {tabs.map(t => (
                 <button
@@ -196,17 +199,32 @@ export function AudiobooksView({ books }: { books: Audiobook[] }) {
                 </button>
               ))}
             </div>
-            {group === 'all' && <FilterDropdown label="Sort" value={sort} options={SORTS} onChange={setSort} />}
-          </div>
-        )}
+          )}
+          {books.length > 0 && group === 'all' && <FilterDropdown label="Sort" value={sort} options={SORTS} onChange={setSort} />}
+          {canAdd && (
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="flex h-12 items-center gap-2 rounded-[14px] bg-accent pl-4 pr-5 text-[13.5px] font-bold text-ink-on-accent transition hover:brightness-[1.06]"
+            >
+              <PlusIcon className="h-[18px] w-[18px]" />
+              <span>Add<span className="max-sm:sr-only"> audiobook</span></span>
+            </button>
+          )}
+        </div>
       </div>
 
       {books.length === 0 ? (
         <div className="ml-[var(--rail)] mr-[var(--gx)] max-w-[620px] rounded-[22px] border border-border bg-surface p-7">
           <h2 className="text-[20px] font-bold tracking-[-0.01em] text-ink">No audiobooks yet</h2>
           <p className="mt-2 text-[15px] leading-[1.65] text-white/70">
-            In Jellyfin, add a library with the content type <span className="font-semibold text-ink">Books</span> and point it at
-            your audiobooks folder — one folder per book, a single M4B inside. Books appear here after the library scan.
+            {canAdd
+              ? 'Add an M4B or MP3 with the button above. For books to show up here, Jellyfin needs a library with the content type '
+              : 'In Jellyfin, add a library with the content type '}
+            <span className="font-semibold text-ink">Books</span>
+            {canAdd
+              ? ' that points at your audiobooks folder.'
+              : ' and point it at your audiobooks folder — one folder per book, a single M4B inside. Books appear here after the library scan.'}
           </p>
         </div>
       ) : (
@@ -236,6 +254,7 @@ export function AudiobooksView({ books }: { books: Audiobook[] }) {
           </AnimatePresence>
         </>
       )}
+      <AnimatePresence>{adding && <AddAudiobookSheet onClose={() => setAdding(false)} />}</AnimatePresence>
     </div>
   )
 }

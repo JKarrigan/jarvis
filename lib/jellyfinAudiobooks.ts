@@ -378,3 +378,40 @@ export async function updateAudiobook(id: string, edit: AudiobookEdit): Promise<
     return false
   }
 }
+
+// ── Books added from the app (lib/audiobookUpload.ts) ──
+
+/** Ask Jellyfin to scan its libraries. False when it refuses (the user needs admin rights) or is down. */
+export async function scanLibraries(): Promise<boolean> {
+  if (isMockMode()) return false
+  try {
+    const res = await jfPost('/Library/Refresh')
+    if (!res.ok) console.error(`[audiobooks] Jellyfin refused the library scan (${res.status})`)
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+/** Item id of the audiobook filed under `key` (see folderKey), once Jellyfin has read the file. */
+export async function findAudiobookByFolder(key: string): Promise<string | null> {
+  if (isMockMode()) return null
+  const { userId } = await getSession()
+  const data = await jfJson<{ Items: RawAudiobook[] }>(`/Users/${encodeURIComponent(userId)}/Items`, {
+    params: { Recursive: true, IncludeItemTypes: 'AudioBook', Fields: 'Path', Limit: 5000 },
+  })
+  // An item is listed before its tags are read; editing it then would be overwritten.
+  return data.Items.find(it => folderKey(it.Path) === key && it.RunTimeTicks)?.Id ?? null
+}
+
+/** Make the item show this title and author. A no-op when its tags already say so. */
+export async function applyAudiobookIdentity(id: string, { title, author }: { title: string; author: string }): Promise<boolean> {
+  const { userId } = await getSession()
+  const item = await jfJson<RawAudiobook & Record<string, unknown>>(`/Users/${encodeURIComponent(userId)}/Items/${encodeURIComponent(id)}`)
+  const shown = toAudiobook(item)
+  if (shown.title === title && shown.author === author) return true
+  const res = await jfPost(`/Items/${encodeURIComponent(id)}`, {
+    ...item, Name: title, Album: title, AlbumArtist: author, AlbumArtists: [{ Name: author }],
+  })
+  return res.ok
+}
