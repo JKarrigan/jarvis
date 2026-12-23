@@ -3,10 +3,11 @@ import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import type { AudiobookEdit } from '@/app/_components/media/types'
 import { audiobookExt, detailsFromTags, folderName, sameName, unsupportedReason, type AudiobookExt, type UploadDetails } from './audiobookNames'
 import { getSetting, setSetting } from './db'
 import { FilesError, commitNoClobber } from './files'
-import { applyAudiobookIdentity, findAudiobookByFolder, scanLibraries } from './jellyfinAudiobooks'
+import { applyAudiobookIdentity, findAudiobookByFolder, scanLibraries, updateAudiobook } from './jellyfinAudiobooks'
 import { getBookFolderKeys } from './jellyfinBooks'
 import { isMountPoint, rootOnline } from './mount'
 
@@ -120,7 +121,7 @@ export async function discardUpload(id: string): Promise<void> {
 interface Probe {
   format?: { duration?: string; format_name?: string; tags?: Record<string, string> }
   streams?: { codec_type?: string; codec_tag_string?: string }[]
-  chapters?: unknown[]
+  chapters?: { start_time?: string }[]
 }
 
 function run(bin: string, args: string[], timeout: number): Promise<Buffer> {
@@ -141,7 +142,7 @@ export async function readDetails(id: string, filename: string, size: number): P
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
       // No ffprobe on this machine: the book can still be added, just without its tags.
       console.error('[audiobooks] ffprobe not found; tags are not read')
-      return { ...detailsFromTags(undefined, filename), duration: 0, chapters: 0 }
+      return { ...detailsFromTags(undefined, filename), duration: 0, chapterStarts: [] }
     }
     throw new FilesError('This file can’t be read as audio. It may be damaged.', 422)
   }
@@ -153,7 +154,7 @@ export async function readDetails(id: string, filename: string, size: number): P
   return {
     ...detailsFromTags(probe.format?.tags, filename),
     duration: Number.isFinite(duration) ? duration : 0,
-    chapters: probe.chapters?.length ?? 0,
+    chapterStarts: (probe.chapters ?? []).map(c => Number(c.start_time) || 0).sort((a, b) => a - b),
     cover: probe.streams?.some(s => s.codec_type === 'video') ? await coverThumb(file.abs) : undefined,
   }
 }
@@ -183,7 +184,7 @@ async function matchFolder(dir: string, want: string): Promise<string> {
 }
 
 /** File the upload as Author/Title/Title.ext, never replacing anything, and start a scan. */
-export async function saveUpload(id: string, details: { title: string; author: string }): Promise<SaveResult> {
+export async function saveUpload(id: string, details: { title: string; author: string; edit?: AudiobookEdit }): Promise<SaveResult> {
   const root = await onlineRoot()
   const file = await staged(root, id)
   const wantAuthor = folderName(details.author)
@@ -202,7 +203,7 @@ export async function saveUpload(id: string, details: { title: string; author: s
   await commitNoClobber(file.abs, path.join(dir, `${title}.${file.ext}`))
 
   const key = `${author}/${title}`.normalize('NFC').toLowerCase()
-  writeUploads([...readUploads().filter(u => u.key !== key), { id, key, title: details.title, author: details.author, savedAt: Date.now() }])
+  writeUploads([...readUploads().filter(u => u.key !== key), { id, key, title: details.title, author: details.author, edit: details.edit, savedAt: Date.now() }])
   const [scanning, readable] = await Promise.all([scanLibraries(), getBookFolderKeys()])
   watchUploads()
   return { scanning, narration: readable.has(key) }
@@ -211,12 +212,12 @@ export async function saveUpload(id: string, details: { title: string; author: s
 // ── Waiting for Jellyfin ──
 // Saved books are remembered in `settings` until Jellyfin lists them, so a restart or a
 // closed dialog loses nothing. When one appears, the confirmed title and author replace
-// whatever its tags say.
+// whatever its tags say, and the looked-up details are added.
 
 const UPLOADS_KEY = 'audiobook.uploads'
 const WATCH_KEEP_MS = 48 * 3600_000
 
-interface SavedUpload { id: string; key: string; title: string; author: string; savedAt: number; itemId?: string }
+interface SavedUpload { id: string; key: string; title: string; author: string; savedAt: number; edit?: AudiobookEdit; itemId?: string }
 
 function readUploads(): SavedUpload[] {
   try {
@@ -267,7 +268,8 @@ async function settleUploads(): Promise<void> {
   for (const u of readUploads().filter(x => !x.itemId)) {
     const itemId = await findAudiobookByFolder(u.key)
     if (!itemId || !(await applyAudiobookIdentity(itemId, { title: u.title, author: u.author }))) continue
+    if (u.edit && !(await updateAudiobook(itemId, u.edit))) continue
     // Re-read: another book may have been saved meanwhile.
-    writeUploads(readUploads().map(x => (x.id === u.id ? { ...x, itemId } : x)))
+    writeUploads(readUploads().map(x => (x.id === u.id ? { ...x, edit: undefined, itemId } : x)))
   }
 }

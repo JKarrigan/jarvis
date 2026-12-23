@@ -8,7 +8,9 @@ import { audiobookExt, unsupportedReason, type UploadDetails } from '@/lib/audio
 import { Sheet } from '../Sheet'
 import { CheckIcon, HeadphonesIcon } from '../icons'
 import { length } from './format'
-import { UploadError, discardUpload, fetchDetails, fetchStatus, saveUpload, sendFile, startUpload } from './uploadClient'
+import { FoundDetailsCard } from './FoundDetailsCard'
+import { discardUpload, fetchDetails, fetchStatus, messageOf, saveUpload, sendFile, startUpload } from './uploadClient'
+import { useLookup } from './useLookup'
 
 type Step =
   | { name: 'pick' }
@@ -26,8 +28,6 @@ function megabytes(bytes: number): string {
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.max(1, Math.round(mb))} MB`
 }
 
-const messageOf = (e: unknown) => (e instanceof UploadError ? e.message : 'Something went wrong. Try again.')
-
 /** Upload an audiobook: pick a file, check its title and author, then wait for Jellyfin to list it. */
 export function AddAudiobookSheet({ onClose }: { onClose: () => void }) {
   const router = useRouter()
@@ -36,6 +36,9 @@ export function AddAudiobookSheet({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null)
   const [title, setTitle] = useState('')
   const [author, setAuthor] = useState('')
+  const { state: lookup, run: runLookup, reset: resetLookup } = useLookup()
+  const [lookedUp, setLookedUp] = useState('')
+  const [include, setInclude] = useState(true)
   const [saving, setSaving] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [dragging, setDragging] = useState(false)
@@ -70,6 +73,14 @@ export function AddAudiobookSheet({ onClose }: { onClose: () => void }) {
     bodyRef.current?.focus({ preventScroll: true })
   }, [view])
 
+  const queryKey = (t: string, a: string) => `${t.trim()}\n${a.trim()}`
+  function lookUp(details: UploadDetails, t: string, a: string) {
+    if (!t.trim() || !a.trim()) return
+    setLookedUp(queryKey(t, a))
+    setInclude(true)
+    void runLookup({ title: t.trim(), author: a.trim(), duration: details.duration, chapterStarts: details.chapterStarts })
+  }
+
   async function upload(file: File) {
     setError(null)
     if (!audiobookExt(file.name)) { setError(unsupportedReason(file.name)); return }
@@ -85,6 +96,8 @@ export function AddAudiobookSheet({ onClose }: { onClose: () => void }) {
       const details = await fetchDetails(id, file, signal)
       setTitle(details.title)
       setAuthor(details.author)
+      resetLookup()
+      lookUp(details, details.title, details.author)
       setStep({ name: 'details', file, id, details })
     } catch (e) {
       if (signal.aborted) return
@@ -101,7 +114,11 @@ export function AddAudiobookSheet({ onClose }: { onClose: () => void }) {
     setSaving(true)
     setError(null)
     try {
-      const result = await saveUpload(step.id, { title: title.trim(), author: author.trim() })
+      const result = await saveUpload(step.id, {
+        title: title.trim(),
+        author: author.trim(),
+        details: include && lookup.status === 'found' ? lookup.found : undefined,
+      })
       active.current = null
       setLeaving(false)
       setStep({ name: 'saved', id: step.id, title: title.trim(), ...result })
@@ -225,7 +242,7 @@ export function AddAudiobookSheet({ onClose }: { onClose: () => void }) {
                     <p>
                       {[
                         step.details.duration > 0 && length(step.details.duration),
-                        step.details.chapters > 1 && `${step.details.chapters} chapters`,
+                        step.details.chapterStarts.length > 1 && `${step.details.chapterStarts.length} chapters`,
                         megabytes(step.file.size),
                       ].filter(Boolean).join(' · ')}
                     </p>
@@ -239,6 +256,15 @@ export function AddAudiobookSheet({ onClose }: { onClose: () => void }) {
                   <span className={LABEL}>Author</span>
                   <input value={author} onChange={e => setAuthor(e.target.value)} maxLength={200} required className={FIELD} />
                 </label>
+                {step.details.duration > 0 && (
+                  <FoundDetailsCard
+                    state={lookup}
+                    include={include}
+                    onInclude={setInclude}
+                    onRetry={() => lookUp(step.details, title, author)}
+                    stale={queryKey(title, author) !== lookedUp}
+                  />
+                )}
               </form>
             )}
 
@@ -297,7 +323,7 @@ export function AddAudiobookSheet({ onClose }: { onClose: () => void }) {
             ) : step.name === 'details' ? (
               <>
                 <button type="button" onClick={requestClose} disabled={saving} className={QUIET}>Cancel</button>
-                <button type="submit" form="add-audiobook" disabled={saving || !title.trim() || !author.trim()} className={PRIMARY}>
+                <button type="submit" form="add-audiobook" disabled={saving || lookup.status === 'loading' || !title.trim() || !author.trim()} className={PRIMARY}>
                   {saving ? 'Adding…' : 'Add to library'}
                 </button>
               </>

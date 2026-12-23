@@ -2,12 +2,17 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { AnimatePresence, motion } from 'framer-motion'
 import { Sheet } from '../Sheet'
 import type { AudiobookDetail, AudiobookEdit } from '../types'
 import { useAudiobookPlayer } from './AudiobookPlayer'
+import { useLookup } from './useLookup'
+import { isPlaceholderName, type FoundDetails } from '@/lib/audiobookMatch'
 
 const FIELD = 'w-full rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-amber-300/40'
 const LABEL = 'mb-1.5 block text-xs font-semibold uppercase tracking-[0.1em] text-zinc-400'
+
+const listed = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : items[0])
 
 /**
  * Edit what Jellyfin can't fill in for audiobooks: description, narrator, year — and the
@@ -23,10 +28,44 @@ export function EditAudiobookSheet({ book, onClose }: { book: AudiobookDetail; o
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
 
+  const { state: lookup, run: runLookup } = useLookup()
+  /** What the lookup put in the form, and what it found but left alone because something was there. */
+  const [filled, setFilled] = useState<{ added: string[]; kept: string[] }>({ added: [], kept: [] })
+
   const multi = book.chapters.length > 1
   const lines = names.split('\n')
   const entered = lines.filter(l => l.trim()).length
   const tooMany = lines.length > book.chapters.length && lines.slice(book.chapters.length).some(l => l.trim())
+
+  function fill(found: FoundDetails, replace: boolean) {
+    const added: string[] = []
+    const kept: string[] = []
+    const put = (label: string, value: string | undefined, current: string, empty: boolean, set: (v: string) => void) => {
+      if (!value || value === current) return
+      if (!empty && !replace) { kept.push(label); return }
+      set(value)
+      added.push(label)
+    }
+    put('narrator', found.narrator, narrator, !narrator.trim(), setNarrator)
+    put('description', found.synopsis, synopsis, !synopsis.trim(), setSynopsis)
+    put('chapter names', found.chapterTitles?.join('\n'), names, lines.every(l => !l.trim() || isPlaceholderName(l)), setNames)
+    setFilled({ added, kept })
+  }
+
+  async function lookUp() {
+    const found = await runLookup({
+      title: book.title, author: book.author ?? '', duration: book.duration, chapterStarts: multi ? book.chapters.map(c => c.start) : [],
+    })
+    if (found) fill(found, false)
+  }
+
+  const notice = lookup.status === 'error' ? lookup.message
+    : lookup.status === 'none' ? 'No details found for a recording of this length.'
+      : lookup.status !== 'found' ? null
+        : [
+          filled.added.length > 0 && `Filled in the ${listed(filled.added)}. Check, then save.`,
+          filled.kept.length > 0 && `Left your ${listed(filled.kept)} as ${filled.kept.length > 1 || filled.kept[0] === 'chapter names' ? 'they were' : 'it was'}.`,
+        ].filter(Boolean).join(' ') || 'Everything found is already here.'
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
@@ -58,7 +97,40 @@ export function EditAudiobookSheet({ book, onClose }: { book: AudiobookDetail; o
   return (
     <Sheet onClose={onClose} wide label="Edit details">
       <form onSubmit={save} className="space-y-4 p-5">
-        <h3 className="text-lg font-semibold text-zinc-100">Edit details</h3>
+        <div>
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-lg font-semibold text-zinc-100">Edit details</h3>
+            <button
+              type="button"
+              onClick={lookUp}
+              disabled={busy || lookup.status === 'loading'}
+              className="rounded-xl border border-zinc-700 px-3.5 py-2 text-sm font-semibold text-zinc-200 transition-colors hover:bg-white/5 disabled:opacity-50"
+            >
+              {lookup.status === 'loading' ? 'Looking up…' : 'Look up details'}
+            </button>
+          </div>
+          <AnimatePresence initial={false}>
+            {notice && (
+              <motion.div
+                key="notice"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.2, ease: 'easeOut' }}
+                className="overflow-hidden"
+              >
+                <p role="status" className="pt-3 text-sm text-zinc-300">
+                  {notice}
+                  {lookup.status === 'found' && filled.kept.length > 0 && (
+                    <button type="button" onClick={() => fill(lookup.found, true)} className="ml-2 font-semibold text-amber-300 hover:underline">
+                      Replace with what was found
+                    </button>
+                  )}
+                </p>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
         <div className="flex gap-3">
           <label className="min-w-0 flex-1">
             <span className={LABEL}>Narrator</span>

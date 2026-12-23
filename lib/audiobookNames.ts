@@ -11,7 +11,8 @@ export interface UploadDetails {
   author: string
   /** Seconds. */
   duration: number
-  chapters: number
+  /** Start of each chapter marker, in seconds. */
+  chapterStarts: number[]
   /** Small JPEG data URL of the embedded cover. */
   cover?: string
 }

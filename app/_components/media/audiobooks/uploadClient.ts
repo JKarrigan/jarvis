@@ -1,6 +1,7 @@
+import type { FoundDetails } from '@/lib/audiobookMatch'
 import type { UploadDetails } from '@/lib/audiobookNames'
 
-/** Browser side of adding an audiobook: the API calls, and the file sent in pieces. */
+/** Browser side of adding an audiobook and looking up its details: the API calls, and the file sent in pieces. */
 
 const BASE = '/api/jellyfin/audiobooks/upload'
 const CHUNK_BYTES = 8 * 1024 * 1024
@@ -9,6 +10,8 @@ const RETRY_MS = [1_000, 3_000, 8_000]
 
 /** An error whose message is written for the person using the dialog. */
 export class UploadError extends Error {}
+
+export const messageOf = (e: unknown) => (e instanceof UploadError ? e.message : 'Something went wrong. Try again.')
 
 const UNREACHABLE = 'Couldn’t reach the server. Check your connection and try again.'
 
@@ -35,10 +38,15 @@ export const startUpload = (file: File, signal: AbortSignal) =>
 export const fetchDetails = (id: string, file: File, signal: AbortSignal) =>
   call<UploadDetails>(`${BASE}/${id}/details?${new URLSearchParams({ name: file.name, size: String(file.size) })}`, { signal })
 
-export const saveUpload = (id: string, details: { title: string; author: string }) =>
+export const saveUpload = (id: string, details: { title: string; author: string; details?: FoundDetails }) =>
   call<{ scanning: boolean; narration: boolean }>(`${BASE}/${id}/save`, json(details))
 
 export const fetchStatus = (id: string, signal: AbortSignal) => call<{ itemId?: string }>(`${BASE}/${id}`, { signal })
+
+export interface LookupRequest { title: string; author: string; duration: number; chapterStarts: number[] }
+
+export const lookupDetails = (request: LookupRequest, signal: AbortSignal) =>
+  call<{ found: FoundDetails | null }>('/api/jellyfin/audiobooks/lookup', { ...json(request), signal })
 
 /** Best effort, and it survives leaving the page; the server clears leftovers after a day. */
 export function discardUpload(id: string): void {
