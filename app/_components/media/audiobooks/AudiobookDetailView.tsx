@@ -12,6 +12,8 @@ import { CheckIcon, HeartIcon, PauseIcon, PencilIcon, PlaySolidIcon, RestartIcon
 import { useAudiobookPlayer, useBookPosition, useBookRate } from './AudiobookPlayer'
 import { BookProgress, ChapterList, Cover } from './parts'
 import { chapterAt, length } from './format'
+import { DownloadButton, DownloadNote } from './DownloadControls'
+import { dropPlace } from './places'
 
 // The edit form is rarely opened — load it on demand.
 const EditAudiobookSheet = dynamic(() => import('./EditAudiobookSheet').then(m => m.EditAudiobookSheet), { ssr: false })
@@ -47,6 +49,7 @@ export function AudiobookDetailView({ book, more }: { book: AudiobookDetail; mor
       await fetch(`/api/jellyfin/audiobooks/${encodeURIComponent(book.id)}/finished`, { method: finished ? 'POST' : 'DELETE' })
       // The loaded player holds the old position; drop it so it can't report it back.
       if (isLoaded) close()
+      dropPlace(book.id)
       router.refresh()
     } finally {
       setBusy(false)
@@ -58,6 +61,7 @@ export function AudiobookDetailView({ book, more }: { book: AudiobookDetail; mor
     try {
       if (isLoaded) close()
       await fetch(`/api/jellyfin/audiobooks/${encodeURIComponent(book.id)}/finished`, { method: 'DELETE' })
+      dropPlace(book.id)
       play(book.id, { fromStart: true })
       router.refresh()
     } finally {
@@ -109,6 +113,7 @@ export function AudiobookDetailView({ book, more }: { book: AudiobookDetail; mor
                 {isLoaded && playing ? <PauseIcon className="h-[18px] w-[18px]" /> : <PlaySolidIcon className="h-[18px] w-[18px]" />}
                 {primaryLabel}
               </button>
+              <DownloadButton id={book.id} title={book.title} className={`${SQUARE} text-ink`} />
               {(started || book.finished) && (
                 <button type="button" disabled={busy} onClick={startOver} className={GHOST}>
                   <RestartIcon className="h-[18px] w-[18px]" />Start over
@@ -124,6 +129,7 @@ export function AudiobookDetailView({ book, more }: { book: AudiobookDetail; mor
                 <PencilIcon className="h-[19px] w-[19px]" />
               </button>
             </div>
+            <DownloadNote id={book.id} />
           </div>
         </div>
 

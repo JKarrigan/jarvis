@@ -30,7 +30,7 @@ const SECTIONS: NavItem[] = [
   { href: '/media', label: 'Home', Icon: HomeIcon, exact: true },
   { href: '/media/movies', label: 'Movies', Icon: FilmIcon },
   { href: '/media/tv', label: 'TV shows', short: 'TV', Icon: TvIcon },
-  { href: '/media/audiobooks', label: 'Books', Icon: HeadphonesIcon, also: ['/media/books'] },
+  { href: '/media/audiobooks', label: 'Books', Icon: HeadphonesIcon, also: ['/media/books', '/media/downloads'] },
   { href: '/media/photos', label: 'Photos', Icon: PhotoIcon },
   { href: '/media/documents', label: 'Documents', short: 'Files', Icon: FolderIcon },
 ]

@@ -40,15 +40,25 @@ export interface PlaybackReport {
   PlaybackRate?: number
 }
 
+/** What became of a report: saved, refused (the server answered, Jellyfin didn't take it) or never arrived. */
+export type ReportOutcome = 'saved' | 'refused' | 'unreachable'
+
 /**
  * Post a playback report through /api/jellyfin/report. `stopped` reports use
  * keepalive so they survive the page being closed. Never throws.
  */
-export function postPlaybackReport(kind: ReportKind, report: PlaybackReport, opts: { keepalive?: boolean } = {}): Promise<boolean> {
+export function sendPlaybackReport(
+  kind: ReportKind, report: PlaybackReport, opts: { keepalive?: boolean; signal?: AbortSignal } = {},
+): Promise<ReportOutcome> {
   return fetch('/api/jellyfin/report', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ kind, report }),
     keepalive: opts.keepalive ?? kind === 'stopped',
-  }).then(r => r.ok, () => false)
+    signal: opts.signal,
+  }).then(r => (r.ok ? 'saved' : 'refused'), () => 'unreachable')
+}
+
+export function postPlaybackReport(kind: ReportKind, report: PlaybackReport, opts: { keepalive?: boolean } = {}): Promise<boolean> {
+  return sendPlaybackReport(kind, report, opts).then(o => o === 'saved')
 }

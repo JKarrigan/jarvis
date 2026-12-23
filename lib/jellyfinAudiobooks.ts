@@ -8,6 +8,7 @@ import {
   BROWSER_PROFILE, directStream, fmtBytes, getSession, imageUrl, isItemId, isMockMode, isNotFound,
   jfJson, jfPost, proxied, setPlayed, setResumePoint, upstreamAuthHeader,
 } from './jellyfinServer'
+import { END_MARGIN_S, newerPlace, type LocalPlace, type ServerPlace } from './audiobookPlace'
 import { getSetting, setSetting } from './db'
 import { folderKey, getBookFolderKeys } from './jellyfinBooks'
 
@@ -342,6 +343,34 @@ export async function getAudiobookPlayback(id: string): Promise<AudiobookPlaybac
 /** A finished book is being listened to again: clear Played but keep `seconds` as its position. */
 export async function reopenAudiobook(id: string, seconds: number): Promise<boolean> {
   return (await setResumePoint(id, seconds)) !== 'failed'
+}
+
+/**
+ * Settle places a device kept while it could not reach the server: the newer one of each
+ * book is saved, and the result returned by id. Books that no longer exist are left out;
+ * one whose save failed too, so the device keeps its place and tries again.
+ */
+export async function syncPlaces(places: (LocalPlace & { id: string })[]): Promise<Record<string, ServerPlace>> {
+  if (isMockMode() || places.length === 0) return {}
+  const { userId } = await getSession()
+  const data = await jfJson<{ Items: RawAudiobook[] }>(`/Users/${encodeURIComponent(userId)}/Items`, {
+    params: { Ids: places.map(p => p.id).join(','), EnableImages: false },
+  })
+  const out: Record<string, ServerPlace> = {}
+  await Promise.all(data.Items.map(async it => {
+    const place = places.find(p => p.id === it.Id)
+    if (!place) return
+    const { position, finished, lastPlayedAt, duration } = toAudiobook(it)
+    if (newerPlace(place, { position, finished, lastPlayedAt }) === 'server') {
+      out[it.Id] = { position, finished, lastPlayedAt }
+      return
+    }
+    const at = Math.min(place.at, Date.now())
+    const done = duration > 0 && place.position >= duration - END_MARGIN_S
+    const saved = done ? await setPlayed(it.Id, true) : await setResumePoint(it.Id, place.position, at)
+    if (saved !== 'failed') out[it.Id] = { position: done ? 0 : place.position, finished: done, lastPlayedAt: at }
+  }))
+  return out
 }
 
 /** Mark a book finished (true) or unplayed (false — also clears its resume position). */

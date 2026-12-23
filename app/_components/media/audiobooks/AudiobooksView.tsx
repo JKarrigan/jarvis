@@ -6,11 +6,13 @@ import { AnimatePresence, motion } from 'framer-motion'
 import type { Audiobook } from '../types'
 import { FilterDropdown } from '../FilterDropdown'
 import { SectionHeader } from '../ReelCards'
-import { CheckIcon, ListIcon, PlaySolidIcon, PlusIcon } from '../icons'
+import { CheckIcon, DownloadIcon, ListIcon, PlaySolidIcon, PlusIcon } from '../icons'
 import { AddAudiobookSheet } from './AddAudiobookSheet'
 import { useAudiobookPlayer, useBookPosition, useBookRate } from './AudiobookPlayer'
 import { Cover } from './parts'
+import { useDownload, useDownloadsSupported } from './downloads'
 import { length, timeLeft } from './format'
+import { DOWNLOADS_PATH } from './offlineApp'
 import { BooksSwitch } from '../books/BooksSwitch'
 
 type Group = 'all' | 'author' | 'narrator'
@@ -30,6 +32,7 @@ function BookCard({ book }: { book: Audiobook }) {
   const position = useBookPosition(book)
   const rate = useBookRate(book.id)
   const started = inProgress(book, position)
+  const downloaded = useDownload(book.id)?.status === 'done'
   return (
     <Link href={bookHref(book.id)} className="group flex min-w-0 flex-col gap-2.5">
       <div className="relative overflow-hidden rounded-[13px] shadow-[0_16px_34px_rgba(0,0,0,0.5)] ring-1 ring-inset ring-white/10 transition duration-300 group-hover:-translate-y-1 group-hover:ring-white/20">
@@ -37,6 +40,11 @@ function BookCard({ book }: { book: Audiobook }) {
         {book.finished && (
           <span className="absolute right-2.5 top-2.5 grid h-6 w-6 place-items-center rounded-full bg-accent text-ink-on-accent">
             <CheckIcon className="h-3.5 w-3.5" strokeWidth={2.6} />
+          </span>
+        )}
+        {downloaded && (
+          <span role="img" aria-label="Downloaded" title="Downloaded" className="absolute left-2.5 top-2.5 grid h-6 w-6 place-items-center rounded-full bg-black/65 text-white backdrop-blur-sm">
+            <DownloadIcon className="h-3.5 w-3.5" strokeWidth={2.2} />
           </span>
         )}
         {started && (
@@ -155,6 +163,7 @@ export function AudiobooksView({ books, canAdd }: { books: Audiobook[]; canAdd: 
   const [group, setGroup] = useState<Group>('all')
   const [sort, setSort] = useState<Sort>('added')
   const hasNarrators = books.some(b => b.narrator)
+  const canDownload = useDownloadsSupported()
 
   const continuing = useMemo(
     () => books.filter(b => inProgress(b, b.position)).sort((a, b) => (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0)),
@@ -206,6 +215,11 @@ export function AudiobooksView({ books, canAdd }: { books: Audiobook[]; canAdd: 
             </div>
           )}
           {books.length > 0 && group === 'all' && <FilterDropdown label="Sort" value={sort} options={SORTS} onChange={setSort} size="lg" />}
+          {canDownload && (
+            <Link href={DOWNLOADS_PATH} className="flex h-[50px] items-center gap-2 rounded-[14px] border border-border bg-surface px-4 text-[13.5px] font-bold text-white/80 transition-colors hover:bg-surface-2 hover:text-white">
+              <DownloadIcon className="h-[18px] w-[18px]" />Downloads
+            </Link>
+          )}
           {canAdd && (
             <button
               type="button"

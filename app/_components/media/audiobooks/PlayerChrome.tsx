@@ -27,7 +27,7 @@ function sleepLabel(sleep: SleepMode): string {
 /** Spinner while the stream resolves, a retry arrow after an error, else play/pause. */
 function PlayGlyph({ className }: { className: string }) {
   const { playing, status } = useAudiobookPlayer()
-  if (status === 'loading') {
+  if (status === 'loading' || status === 'waiting') {
     return <span className={`${className} animate-spin rounded-full border-2 border-current border-t-transparent`} />
   }
   if (status === 'error') {
@@ -43,9 +43,9 @@ function PlayGlyph({ className }: { className: string }) {
 /** The big round button: play/pause, or Retry once the stream has failed. */
 function usePlayButton() {
   const { status, toggle, retry } = useAudiobookPlayer()
-  const failed = status === 'error'
+  const failed = status === 'error' || status === 'waiting'
   return {
-    label: failed ? 'Retry' : 'Play or pause',
+    label: failed ? 'Try again now' : 'Play or pause',
     onClick: failed ? retry : toggle,
     disabled: status === 'idle',
   }
@@ -203,12 +203,12 @@ function MiniPlayer({ onSheet }: { onSheet: (k: SheetKind) => void }) {
         type="button"
         onClick={() => setExpanded(true)}
         aria-label={`Open player: ${book.title}`}
-        className="flex min-w-0 flex-1 items-center gap-3 text-left md:w-[290px] md:flex-none"
+        className="flex min-w-0 flex-1 items-center gap-3 text-left md:w-[190px] md:flex-none xl:w-[290px]"
       >
         <Cover book={book} rounded="rounded-[10px]" titleClass="" className="w-[46px] md:w-[52px] shadow-[0_6px_16px_rgba(0,0,0,0.5)]" />
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="truncate text-[13.5px] font-bold text-ink md:text-[14px]">{book.title}</span>
-          <span className={`truncate text-[12px] md:text-[12.5px] ${error ? 'text-[var(--pass)]' : 'text-white/65'}`}>{subtitle}</span>
+          <span className={`truncate text-[12px] md:text-[12.5px] ${status === 'waiting' ? 'text-accent-soft' : error ? 'text-[var(--pass)]' : 'text-white/65'}`}>{subtitle}</span>
         </span>
       </button>
 
@@ -379,7 +379,7 @@ function NowPlaying({ onSheet, sheetOpen }: { onSheet: (k: SheetKind) => void; s
               <div className="text-[14px] text-white/70 md:text-[clamp(15px,1.1vw,19px)]">
                 {[book.author, book.narrator && `read by ${book.narrator}`].filter(Boolean).join(' · ')}
               </div>
-              {error && <div className="text-[13.5px] font-semibold text-[var(--pass)]">{error}</div>}
+              {error && <div className={`text-[13.5px] font-semibold ${status === 'waiting' ? 'text-accent-soft' : 'text-[var(--pass)]'}`}>{error}</div>}
             </div>
 
             <div className="flex flex-col gap-2">
@@ -472,12 +472,41 @@ function NowPlaying({ onSheet, sheetOpen }: { onSheet: (k: SheetKind) => void; s
   )
 }
 
+/** One passing line above the mini player; goes by itself. */
+function PlayerNotice() {
+  const { book, notice, setNotice } = useAudiobookPlayer()
+  useEffect(() => {
+    if (!notice) return
+    const id = setTimeout(() => setNotice(null), 6_000)
+    return () => clearTimeout(id)
+  }, [notice, setNotice])
+  return (
+    <div aria-live="polite" className={`pointer-events-none fixed inset-x-2.5 z-[44] flex justify-center md:left-[var(--rail)] md:right-[var(--gx)] ${book ? 'bottom-[calc(148px+env(safe-area-inset-bottom))] md:bottom-[108px]' : 'bottom-[calc(76px+env(safe-area-inset-bottom))] md:bottom-[18px]'}`}>
+      <AnimatePresence>
+        {notice && (
+          <motion.p
+            key={notice}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 12, transition: { duration: 0.18 } }}
+            transition={{ duration: 0.25, ease: [0.2, 0.7, 0.2, 1] }}
+            className={`rounded-2xl px-4 py-3 text-[13.5px] font-semibold text-ink ${GLASS}`}
+          >
+            {notice}
+          </motion.p>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
 /** Mini player + full now-playing sheet + their option sheets. Mounted once in MediaShell. */
 export function AudiobookPlayerChrome() {
   const { book, expanded } = useAudiobookPlayer()
   const [sheet, setSheet] = useState<SheetKind>(null)
   return (
     <>
+      <PlayerNotice />
       <AnimatePresence>{book && !expanded && <MiniPlayer key="mini" onSheet={setSheet} />}</AnimatePresence>
       <AnimatePresence>{book && expanded && <NowPlaying key="full" onSheet={setSheet} sheetOpen={sheet != null} />}</AnimatePresence>
       <AnimatePresence>{sheet && <PlayerSheet key={sheet} kind={sheet} onClose={() => setSheet(null)} />}</AnimatePresence>

@@ -7,6 +7,7 @@ import { SearchModal } from './SearchModal'
 import { PageTransition } from './PageTransition'
 import { AudiobookPlayerProvider, useAudiobookPlayer } from './audiobooks/AudiobookPlayer'
 import { AudiobookPlayerChrome } from './audiobooks/PlayerChrome'
+import { OfflineGuard } from './audiobooks/OfflineGuard'
 import { useHotkeys } from './hooks'
 
 /**
@@ -31,6 +32,7 @@ export function MediaShell({ children }: { children: React.ReactNode }) {
       <MediaRail onSearch={() => setSearchOpen(true)} />
       <ShellMain>{children}</ShellMain>
       <AudiobookPlayerChrome />
+      <OfflineGuard />
       <AnimatePresence>
         {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} />}
       </AnimatePresence>

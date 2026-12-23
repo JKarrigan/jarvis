@@ -1717,12 +1717,17 @@ export async function setPlayed(id: string, on: boolean): Promise<'ok' | 'local'
  * audiobook Played when a stop lands near its end and never clears it on later progress
  * reports; DELETE /UserPlayedItems would also zero the position, so write UserData
  * directly (10.9+: POST /UserItems/{id}/UserData; older: /Users/{u}/Items/{id}/UserData).
+ * `playedAt`: when the listening happened, for a place saved after the fact.
  */
-export async function setResumePoint(id: string, seconds: number): Promise<'ok' | 'local' | 'failed'> {
+export async function setResumePoint(id: string, seconds: number, playedAt?: number): Promise<'ok' | 'local' | 'failed'> {
   if (isMockMode()) return 'local'
   try {
     const { userId } = await getSession()
-    const json = { Played: false, PlaybackPositionTicks: Math.max(0, Math.round(seconds * 10_000_000)) }
+    const json = {
+      Played: false,
+      PlaybackPositionTicks: Math.max(0, Math.round(seconds * 10_000_000)),
+      ...(playedAt ? { LastPlayedDate: new Date(playedAt).toISOString() } : {}),
+    }
     let res = await jfFetch(`/UserItems/${enc(id)}/UserData`, { method: 'POST', params: { userId }, json })
     if (res.status === 404 || res.status === 405) {
       res = await jfFetch(`/Users/${enc(userId)}/Items/${enc(id)}/UserData`, { method: 'POST', json })

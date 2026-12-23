@@ -87,6 +87,9 @@ export const TomatoIcon = (p: IconProps) => (
 export const PencilIcon = (p: IconProps) => (
   <svg {...base(p)}><path d="M12.5 4.5l3 3M4 16l.9-3.4a1 1 0 0 1 .26-.45l7.1-7.1a1 1 0 0 1 1.42 0l1.77 1.77a1 1 0 0 1 0 1.42l-7.1 7.1a1 1 0 0 1-.45.26L4 16Z" /></svg>
 )
+export const DownloadIcon = (p: IconProps) => (
+  <svg {...base(p)}><path d="M10 3.5v9M6.4 9.2 10 12.8l3.6-3.6M4 16.5h12" /></svg>
+)
 export const TrashIcon = (p: IconProps) => (
   <svg {...base(p)}><path d="M4.5 6h11M8 6V4.5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V6M6 6.5l.6 9a1 1 0 0 0 1 .94h4.8a1 1 0 0 0 1-.94l.6-9M8.5 9v4.5M11.5 9v4.5" /></svg>
 )
