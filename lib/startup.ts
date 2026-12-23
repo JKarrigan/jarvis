@@ -3,6 +3,7 @@ import { getSetting, mergeDuplicateEvents, pruneEvents, pruneReadings, pruneRoll
 import { initEventDetection, normalizeDeviceHost, scheduleRollup, scheduleTraceBackfill, startPoller } from './poller'
 import { startPhotoScheduler } from './photos/scan'
 import { watchUploads } from './audiobookUpload'
+import { warmCredits } from './jellyfinServer'
 
 /**
  * Server-side background work, started once per server process from
@@ -99,4 +100,7 @@ export function startBackgroundJobs(): void {
   } catch (err) {
     console.error('[startup] audiobook upload watcher failed to start', err)
   }
+
+  // Media: cast and directors take Jellyfin seconds to list, so don't leave it to a visitor.
+  warmCredits().catch(err => console.error('[startup] media credits refresh failed', err))
 }

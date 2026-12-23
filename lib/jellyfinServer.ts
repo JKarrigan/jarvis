@@ -706,17 +706,50 @@ async function reelList(kind: 'movies' | 'tv'): Promise<BareTitle[]> {
 // the library's Director / Actor filters.
 // ---------------------------------------------------------------------------
 
+/** Every title Jellyfin was asked about, so a title without cast is there with []. */
 type CreditsIndex = Map<string, ReelCredit[]>
 
 /** Jellyfin takes several seconds to attach People to the whole library, and adding
     them to the catalog query pushes it past Next's 2 MB cache limit (so nothing would
-    be cached). The compact index is fetched on its own and memoized in-process
-    instead: a stale copy is served while a refresh runs in the background, so only the
-    first request after a server start waits for Jellyfin. */
+    be cached). The compact index is fetched on its own and kept in memory and in the
+    settings table: a stale copy is served while a refresh runs in the background, also
+    right after a restart, so only the very first start waits for Jellyfin. Titles newer
+    than the index are looked up on their own (addMissingCredits). */
 const CREDITS_TTL_MS = 5 * 60_000
+const CREDITS_KEY = 'jellyfin.credits.v1'
+/** ~25 ms each; more new titles than this wait for the background refresh. */
+const MAX_MISSING_CREDITS = 40
 const creditsG = globalThis as unknown as {
   __reelCredits?: { at: number; index: CreditsIndex }
   __reelCreditsLoad?: Promise<CreditsIndex>
+  /** Lookups of new titles in flight, by their ids. */
+  __reelCreditsMissing?: Map<string, Promise<void>>
+  /** What the settings table holds, so an unchanged index isn't written again. */
+  __reelCreditsSaved?: string
+}
+
+/** The index saved before a restart; served at once, but due for a refresh (at: 0). */
+function loadStoredCredits(): { at: number; index: CreditsIndex } | undefined {
+  try {
+    const raw = getSetting(CREDITS_KEY)
+    if (!raw) return undefined
+    const s = JSON.parse(raw) as { url?: string; user?: string; titles?: [string, ReelCredit[]][] }
+    const id = sessionIdentity()
+    if (s.url !== id.url || s.user !== id.user || !Array.isArray(s.titles)) return undefined
+    creditsG.__reelCreditsSaved = raw
+    return { at: 0, index: new Map(s.titles) }
+  } catch {
+    return undefined
+  }
+}
+
+function saveStoredCredits(index: CreditsIndex): void {
+  try {
+    const raw = JSON.stringify({ ...sessionIdentity(), titles: [...index] })
+    if (raw === creditsG.__reelCreditsSaved) return
+    setSetting(CREDITS_KEY, raw)
+    creditsG.__reelCreditsSaved = raw
+  } catch { /* DB unavailable: memory only */ }
 }
 
 async function fetchCreditsIndex(): Promise<CreditsIndex> {
@@ -740,10 +773,7 @@ async function fetchCreditsIndex(): Promise<CreditsIndex> {
       // ~6 s for 200 movies; the default timeout is too tight as the library grows.
       timeoutMs: 30_000,
     })
-    for (const it of data.Items) {
-      const credits = creditsFromRaw(it.People)
-      if (credits) index.set(it.Id, credits)
-    }
+    for (const it of data.Items) index.set(it.Id, creditsFromRaw(it.People) ?? [])
     seen += data.Items.length
     if (data.Items.length < PAGE_SIZE || seen >= (data.TotalRecordCount ?? 0)) break
   }
@@ -756,6 +786,7 @@ function loadCreditsIndex(): Promise<CreditsIndex> {
   creditsG.__reelCreditsLoad ??= fetchCreditsIndex()
     .then(index => {
       creditsG.__reelCredits = { at: Date.now(), index }
+      saveStoredCredits(index)
       return index
     })
     .catch(err => {
@@ -767,7 +798,7 @@ function loadCreditsIndex(): Promise<CreditsIndex> {
 }
 
 async function getCreditsIndex(): Promise<CreditsIndex> {
-  const cached = creditsG.__reelCredits
+  const cached = (creditsG.__reelCredits ??= loadStoredCredits())
   if (cached && Date.now() - cached.at < CREDITS_TTL_MS) return cached.index
   const load = loadCreditsIndex()
   if (cached) {
@@ -777,6 +808,45 @@ async function getCreditsIndex(): Promise<CreditsIndex> {
   // Credits are an enhancement: without them the catalog still renders, just without
   // person search / filters until the next refresh succeeds.
   return load.catch(() => new Map())
+}
+
+/** Titles in the catalog that the index doesn't know yet (just added): ask Jellyfin for
+    those alone, so a new movie and its cast show up together. */
+async function addMissingCredits(ids: string[]): Promise<void> {
+  const index = creditsG.__reelCredits?.index
+  if (!index) return // the full fetch failed; asking for every title again won't help
+  const missing = ids.filter(id => !index.has(id))
+  if (missing.length === 0) return
+  if (missing.length > MAX_MISSING_CREDITS) {
+    loadCreditsIndex().catch(() => {})
+    return
+  }
+  const inFlight = (creditsG.__reelCreditsMissing ??= new Map())
+  const key = missing.join(',')
+  let lookup = inFlight.get(key)
+  if (!lookup) {
+    lookup = (async () => {
+      const { userId } = await getSession()
+      const data = await jfJson<{ Items: RawItem[] }>('/Items', {
+        params: { userId, Ids: key, Fields: 'People', EnableImages: false, EnableUserData: false },
+        timeoutMs: 3_000,
+      })
+      const found = new Map(data.Items.map(it => [it.Id, creditsFromRaw(it.People)]))
+      // A refresh may have replaced the index meanwhile: add to the current one.
+      const current = creditsG.__reelCredits?.index ?? index
+      for (const id of missing) current.set(id, found.get(id) ?? [])
+      saveStoredCredits(current)
+    })().finally(() => inFlight.delete(key))
+    inFlight.set(key, lookup)
+  }
+  await lookup.catch(() => {}) // the page renders without; the next request tries again
+}
+
+/** At server start: refresh the saved credits before anyone opens Media. */
+export async function warmCredits(): Promise<void> {
+  if (isMockMode() || !baseUrl() || !hasCredentials()) return
+  creditsG.__reelCredits ??= loadStoredCredits()
+  await loadCreditsIndex()
 }
 
 /** Credits with headshots, keyed by title id — for the search index (person rows). */
@@ -795,7 +865,8 @@ export async function getTitleCredits(): Promise<CreditsIndex> {
 /** The catalog ships to library pages, so its credits carry no headshot URLs (those
     are only needed by Search, which reads them from getTitleCredits). */
 function slimCredits(credits: ReelCredit[] | undefined): ReelCredit[] | undefined {
-  return credits?.map(c => ({ id: c.id, name: c.name, ...(c.director && { director: c.director }) }))
+  if (!credits?.length) return undefined
+  return credits.map(c => ({ id: c.id, name: c.name, ...(c.director && { director: c.director }) }))
 }
 
 /**
@@ -805,8 +876,11 @@ function slimCredits(credits: ReelCredit[] | undefined): ReelCredit[] | undefine
  */
 export const getCatalog = cache(async (): Promise<ReelTitle[]> => {
   if (isMockMode()) return mockCatalog()
-  const [movies, series, credits] = await Promise.all([reelList('movies'), reelList('tv'), getCreditsIndex()])
-  return [...movies, ...series].map(t => {
+  const [movies, series] = await Promise.all([reelList('movies'), reelList('tv'), getCreditsIndex()])
+  const titles = [...movies, ...series]
+  await addMissingCredits(titles.map(t => t.id))
+  const credits: CreditsIndex = creditsG.__reelCredits?.index ?? new Map()
+  return titles.map(t => {
     const people = slimCredits(credits.get(t.id))
     return withArt(people ? { ...t, people } : t)
   })

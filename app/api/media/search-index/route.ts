@@ -7,13 +7,15 @@ import { getEbooks } from '@/lib/jellyfinBooks'
 // serialised into every media page's RSC payload). No gradient strings — the client
 // derives artwork from `hue`. Any one source failing just leaves its section empty.
 export async function GET() {
-  const [catalog, credits, collections, audiobooks, ebooks] = await Promise.all([
+  const [catalog, collections, audiobooks, ebooks] = await Promise.all([
     getCatalog().catch(() => []),
-    getTitleCredits().catch(() => new Map<string, ReelCredit[]>()),
     getBoxSets().catch(() => []),
     getAudiobooks().catch(() => []),
     getEbooks().catch(() => []),
   ])
+
+  // After the catalog, which looks up the credits of titles added since the last refresh.
+  const credits = await getTitleCredits().catch(() => new Map<string, ReelCredit[]>())
 
   // People (search by director / actor), aggregated across the catalog. Their titles
   // are referenced by position in `titles` to keep the index small.
