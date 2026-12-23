@@ -183,6 +183,11 @@ export function AudiobooksView({ books, canAdd }: { books: Audiobook[]; canAdd: 
         <div className="flex flex-wrap items-center gap-4">
           <h1 className="text-[34px] font-[800] tracking-[-0.02em] text-ink">Books</h1>
           <BooksSwitch active="listen" />
+          {books.length > 0 && (
+            <p className="whitespace-nowrap text-[13.5px] font-semibold tabular-nums text-white/60">
+              {books.length} {books.length === 1 ? 'audiobook' : 'audiobooks'} · {length(books.reduce((sum, b) => sum + b.duration, 0))}
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {books.length > 0 && (
@@ -200,12 +205,12 @@ export function AudiobooksView({ books, canAdd }: { books: Audiobook[]; canAdd: 
               ))}
             </div>
           )}
-          {books.length > 0 && group === 'all' && <FilterDropdown label="Sort" value={sort} options={SORTS} onChange={setSort} />}
+          {books.length > 0 && group === 'all' && <FilterDropdown label="Sort" value={sort} options={SORTS} onChange={setSort} size="lg" />}
           {canAdd && (
             <button
               type="button"
               onClick={() => setAdding(true)}
-              className="flex h-12 items-center gap-2 rounded-[14px] bg-accent pl-4 pr-5 text-[13.5px] font-bold text-ink-on-accent transition hover:brightness-[1.06]"
+              className="flex h-[50px] items-center gap-2 rounded-[14px] bg-accent pl-4 pr-5 text-[13.5px] font-bold text-ink-on-accent transition hover:brightness-[1.06]"
             >
               <PlusIcon className="h-[18px] w-[18px]" />
               <span>Add<span className="max-sm:sr-only"> audiobook</span></span>

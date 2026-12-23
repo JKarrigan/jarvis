@@ -21,8 +21,9 @@ export function FilterDropdown<T extends string>({
   onChange: (v: T) => void
   /** Long lists (people) get a type-to-filter box at the top of the menu. */
   searchable?: boolean
-  /** `md` is the 40px control used on library pages; `sm` is the compact original. */
-  size?: 'sm' | 'md'
+  /** `md` is the 40px control used on library pages; `lg` (50px) sits beside the Books
+      page's tab groups; `sm` is the compact original. */
+  size?: 'sm' | 'md' | 'lg'
   /** Tint the trigger: the value is narrowing the list. */
   active?: boolean
   /** Fill the container's width (inside the Filters popover). */
@@ -53,8 +54,8 @@ export function FilterDropdown<T extends string>({
         aria-expanded={open}
         aria-label={block || size === 'md' ? `${label}: ${active?.label ?? value}` : undefined}
         onClick={() => { setQ(''); setOpen(o => !o) }}
-        className={`flex items-center gap-1.5 whitespace-nowrap rounded-xl border text-ink backdrop-blur-md transition ${
-          size === 'md' ? 'h-10 px-3.5 text-sm' : 'px-3 py-1.5 text-[13px]'
+        className={`flex items-center gap-1.5 whitespace-nowrap border text-ink backdrop-blur-md transition ${
+          { sm: 'rounded-xl px-3 py-1.5 text-[13px]', md: 'h-10 rounded-xl px-3.5 text-sm', lg: 'h-[50px] rounded-[14px] px-4 text-[13.5px]' }[size]
         } ${block ? 'w-full' : ''} ${highlighted ? 'border-accent/60 bg-accent/10 hover:bg-accent/15' : 'border-border bg-white/5 hover:bg-white/10'}`}
       >
         {/* A block dropdown sits under its own visible label (Filters popover), so the prefix would repeat it. */}
