@@ -152,7 +152,8 @@ export function FileAndRating({ selection, itemId }: { selection: PlaybackSelect
   const userRating = rating(itemId)
   return (
     <section className="mt-10 grid gap-4 pl-[var(--rail)] pr-[var(--gx)] md:grid-cols-2">
-      <div className="rounded-2xl border border-border bg-surface p-5">
+      {/* min-w-0: a grid item is otherwise as wide as its longest line (audio track names). */}
+      <div className="min-w-0 rounded-2xl border border-border bg-surface p-5">
         <p className="mb-3 text-sm font-semibold text-ink">File details</p>
         <dl className="space-y-2 text-[13px]">
           {([
@@ -164,14 +165,14 @@ export function FileAndRating({ selection, itemId }: { selection: PlaybackSelect
           ] as const).filter(([, v]) => v).map(([k, v]) => (
             <div key={k} className="flex items-baseline justify-between gap-3">
               <dt className="text-white/45">{k}</dt>
-              <dd className="truncate text-right font-mono text-[12px] text-white/80">{v}</dd>
+              <dd className="min-w-0 text-right font-mono text-[12px] text-white/80 [overflow-wrap:anywhere]">{v}</dd>
             </div>
           ))}
           {!selection.version && <p className="text-sm text-white/40">No file details available.</p>}
         </dl>
       </div>
 
-      <div className="rounded-2xl border border-border bg-surface p-5">
+      <div className="min-w-0 rounded-2xl border border-border bg-surface p-5">
         <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-ink"><StarIcon className="h-4 w-4 text-white/50" /> Your rating</p>
         <div className="mb-3 flex gap-1">
           {[1, 2, 3, 4, 5].map(n => (

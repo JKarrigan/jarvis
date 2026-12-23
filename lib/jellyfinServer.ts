@@ -1026,7 +1026,8 @@ function versionFromSource(ms: RawMediaSource, idx: number): MediaVersion {
     audio,
     subtitles,
     defaultAudioIndex: defaultAudioIndex(ms),
-    defaultSubtitleIndex: ms.DefaultSubtitleStreamIndex ?? subtitles.find(s => s.isDefault)?.index,
+    // Jellyfin says -1 for "no subtitles".
+    defaultSubtitleIndex: ms.DefaultSubtitleStreamIndex === -1 ? undefined : ms.DefaultSubtitleStreamIndex ?? subtitles.find(s => s.isDefault)?.index,
   }
 }
 
