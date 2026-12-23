@@ -3,10 +3,15 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { AnimatePresence } from 'framer-motion'
+import { AnimatePresence, motion } from 'framer-motion'
+import { computeAqi } from '@/lib/aqi'
+import { effectivePm25, findPmBatch } from '@/lib/pmCalibration'
 import { STALE_AFTER_MS, useIsOlderThan } from '@/lib/useNow'
+import { useScrolled } from '@/lib/useScrolled'
 import { AppSwitch } from './AppSwitch'
+import { PhoneTopBar } from './PhoneTopBar'
 import { SidebarToggle } from './SidebarToggle'
+import { StatusDot } from './air/ui'
 import { Drawer } from './lights/dialog'
 import { usePolling } from './PollingProvider'
 
@@ -116,12 +121,56 @@ function HealthRow({ label, health }: { label: string; health: { state: Health; 
   )
 }
 
+// ─── Air status (phone top bar) ──────────────────────────────────────────────
+
+/** These pages open with a large AQI of their own; the bar's appears once that has scrolled away. */
+const AQI_PAGES = new Set(['/', '/air-quality'])
+
+/**
+ * The air at a glance on every Home page: the current AQI, or what is wrong with the
+ * sensor when its reading can't be trusted. Opens Air quality (System when it's offline).
+ */
+function AirStatus({ sensor }: { sensor: { state: Health; text: string } }) {
+  const pathname = usePathname()
+  const { measures, pmBatchId } = usePolling()
+  const pastHero = useScrolled(240)
+  const trouble = sensor.state === 'down' || sensor.state === 'warn'
+  const aqi = sensor.state === 'ok' && measures ? computeAqi(effectivePm25(measures, findPmBatch(pmBatchId))) : null
+  const show = trouble || (aqi !== null && (pastHero || !AQI_PAGES.has(pathname)))
+  return (
+    <AnimatePresence initial={false}>
+      {show && (
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+          <Link
+            href={trouble ? '/system' : '/air-quality'}
+            aria-label={aqi ? `Air quality index ${aqi.value}, ${aqi.category}` : `Air sensor: ${sensor.text}`}
+            className="flex h-11 items-center gap-2 rounded-full px-3 text-[15px] transition-colors hover:bg-white/[0.08] active:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          >
+            {aqi ? (
+              <>
+                <StatusDot status={aqi.color} />
+                <span className="text-zinc-400">AQI</span>
+                <span className="font-semibold tabular-nums text-white">{aqi.value}</span>
+              </>
+            ) : (
+              <>
+                <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${HEALTH_DOT[sensor.state]}`} />
+                <span className="font-medium text-zinc-200">Sensor {sensor.text.toLowerCase()}</span>
+              </>
+            )}
+          </Link>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
+}
+
 // ─── Shell ───────────────────────────────────────────────────────────────────
 
 /**
  * Home chrome. From md up: a sidebar that is a 72px icon rail until xl and the 232px
- * labelled sidebar from there. On phones: the app switch in a top bar that scrolls with
- * the page, and a fixed bottom tab bar whose last tab opens the rest in a drawer.
+ * labelled sidebar from there. On phones: the shared slim top bar (PhoneTopBar) with the
+ * air's current state, and a fixed bottom tab bar whose last tab opens the rest in a drawer.
  */
 export function AirSidebar() {
   const pathname = usePathname()
@@ -164,10 +213,10 @@ export function AirSidebar() {
 
   return (
     <>
-      {/* ── Phone top bar (in flow: it scrolls away with the page) ── */}
-      <div className="px-4 pt-[calc(env(safe-area-inset-top)+12px)] md:hidden">
-        <AppSwitch current="air" />
-      </div>
+      {/* ── Phone top bar ── */}
+      <PhoneTopBar current="air">
+        <AirStatus sensor={sensor} />
+      </PhoneTopBar>
 
       {/* ── Sidebar ── */}
       <aside className="sticky top-0 hidden h-screen w-[72px] shrink-0 flex-col gap-5 overflow-y-auto overflow-x-hidden border-r border-air-line bg-air-panel px-3 py-4 transition-[width] duration-300 ease-[cubic-bezier(0.2,0.7,0.2,1)] md:flex wide:w-[232px]">

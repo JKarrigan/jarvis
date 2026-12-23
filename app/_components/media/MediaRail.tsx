@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { AnimatePresence } from 'framer-motion'
 import { AppSwitch } from '../AppSwitch'
+import { PhoneTopBar } from '../PhoneTopBar'
 import { SidebarToggle } from '../SidebarToggle'
 import { useMediaProfile, useTitleState } from './MediaProvider'
 import { Sheet } from './Sheet'
@@ -75,10 +76,8 @@ const barBtn = 'grid h-11 w-11 shrink-0 place-items-center rounded-full text-whi
 /**
  * Media chrome, the same shape as the Home app's: from md a sidebar (74px icon rail
  * until xl, the 232px labelled sidebar from there; pages follow through `--rail`), and
- * on phones a slim top bar (app switch, Search, and the profile, which opens "Your library"
- * and settings) plus a fixed bottom tab bar with every section. The top bar stays put; it
- * is clear over the artwork at the top of a page and turns to glass once content scrolls
- * under it. Its height is `--topbar`, which includes the iPhone's status bar area.
+ * on phones the shared slim top bar (PhoneTopBar) with Search and the profile, which opens
+ * "Your library" and settings, plus a fixed bottom tab bar with every section.
  */
 export function MediaRail({ onSearch }: { onSearch: () => void }) {
   const pathname = usePathname()
@@ -86,13 +85,6 @@ export function MediaRail({ onSearch }: { onSearch: () => void }) {
   const { activeProfile } = useMediaProfile()
   const pickCount = pickList.length
   const [moreOpen, setMoreOpen] = useState(false)
-  const [scrolled, setScrolled] = useState(false)
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8)
-    onScroll()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
   // Shortcut hint resolves after mount — the platform sniff would mismatch SSR markup.
   const [shortcut, setShortcut] = useState('')
   /* eslint-disable react-hooks/set-state-in-effect */
@@ -131,12 +123,7 @@ export function MediaRail({ onSearch }: { onSearch: () => void }) {
   return (
     <>
       {/* ── Phone top bar ── */}
-      <div
-        className={`sticky top-0 z-[35] flex h-[var(--topbar)] items-center gap-0.5 border-b px-2 pt-[env(safe-area-inset-top)] transition-colors duration-300 md:hidden ${
-          scrolled ? 'border-white/10 bg-black/55 backdrop-blur-xl backdrop-saturate-150' : 'border-transparent'
-        }`}
-      >
-        <AppSwitch current="media" layout="menu" className="mr-auto" />
+      <PhoneTopBar current="media">
         <button type="button" onClick={onSearch} aria-label="Search" className={barBtn}>
           <SearchIcon className="h-[22px] w-[22px]" />
         </button>
@@ -151,7 +138,7 @@ export function MediaRail({ onSearch }: { onSearch: () => void }) {
           <span className={`grid h-8 w-8 place-items-center rounded-full bg-white/[0.14] text-sm font-bold text-accent-soft ring-1 ${moreActive ? 'ring-accent' : 'ring-white/10'}`}>{activeProfile}</span>
           {pickCount > 0 && <CountBadge count={pickCount} className="absolute right-0.5 top-0.5 h-4 min-w-4 px-1 text-[9px]" />}
         </button>
-      </div>
+      </PhoneTopBar>
 
       {/* ── Sidebar ── */}
       <aside className="fixed left-0 top-0 z-40 hidden h-screen w-[74px] flex-col gap-4 overflow-y-auto overflow-x-hidden border-r border-border bg-black/35 px-3 py-4 backdrop-blur-xl backdrop-saturate-150 transition-[width] duration-300 ease-[cubic-bezier(0.2,0.7,0.2,1)] md:flex wide:w-[232px]">

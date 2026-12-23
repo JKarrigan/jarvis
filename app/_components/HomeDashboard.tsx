@@ -194,11 +194,12 @@ export function HomeDashboard({
 
   return (
     <div className="relative">
-      {/* A faint wash in the colour of the current air quality: the room's state at a glance. */}
+      {/* A faint wash in the colour of the current air quality: the room's state at a glance.
+          It starts behind the phone top bar. */}
       {!stale && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-[560px] transition-[background] duration-700"
+          className="pointer-events-none absolute inset-x-0 top-[calc(var(--topbar)*-1)] h-[560px] transition-[background] duration-700"
           style={{ background: `radial-gradient(70% 100% at 88% 0%, ${aqiStyle.hex}1c 0%, transparent 70%)` }}
         />
       )}

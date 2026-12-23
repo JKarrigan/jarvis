@@ -29,7 +29,7 @@ const APPS: { key: AppKey; label: string; desc: string; href: string; chip: stri
   { key: 'media', label: 'Media', desc: 'Movies, TV, books, photos and documents', href: '/media', chip: 'bg-amber-300', Glyph: PlayGlyph },
 ]
 
-/** The labelled two-segment control (open sidebar, phone top bars). */
+/** The labelled two-segment control (open sidebar). */
 function Segments({ current, className = '' }: { current: AppKey; className?: string }) {
   return (
     <nav aria-label="Apps" className={`gap-1 rounded-[14px] border border-white/[0.08] bg-white/[0.04] p-1 ${className}`}>
@@ -182,19 +182,18 @@ function AppMenu({ current, labelled = false, className = '' }: { current: AppKe
  * The Home / Media switch: the only bridge between the two apps, and part of each app's
  * own chrome (top of the sidebar, top bar on phones) rather than a floating chip.
  *
- * `layout="row"` is always the labelled two-segment control. `layout="rail"` is that
- * control while the sidebar is open (`wide:`) and a one-button dropdown on the narrow
- * rail. Both are the same height, so nothing below moves when the sidebar toggles.
- * `layout="menu"` is that dropdown with the app's name, for the Media top bar on phones.
+ * `layout="rail"` is the labelled two-segment control while the sidebar is open (`wide:`)
+ * and a one-button dropdown on the narrow rail. Both are the same height, so nothing below
+ * moves when the sidebar toggles. `layout="menu"` is that dropdown with the app's name, for
+ * the phone top bar.
  * Colours are white-alpha so it sits on both the neutral Home chrome and every Reel theme.
  */
-export function AppSwitch({ current, layout = 'row', className = '' }: {
+export function AppSwitch({ current, layout, className = '' }: {
   current: AppKey
-  layout?: 'row' | 'rail' | 'menu'
+  layout: 'rail' | 'menu'
   className?: string
 }) {
   if (layout === 'menu') return <AppMenu current={current} labelled className={`flex ${className}`} />
-  if (layout === 'row') return <Segments current={current} className={`flex ${className}`} />
   return (
     <>
       <Segments current={current} className={`hidden wide:flex ${className}`} />

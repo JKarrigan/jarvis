@@ -215,6 +215,16 @@ body {
    air-gradient app (which uses Geist + plain dark bg) is untouched.
    ============================================================ */
 
+/* Height of the top bar both apps show on phones (PhoneTopBar), status bar area included. */
+:root {
+  --topbar: 0px;
+}
+@media (max-width: 767px) {
+  :root {
+    --topbar: calc(52px + env(safe-area-inset-top));
+  }
+}
+
 /* Theme colour variables (--accent, --surface, --border, --bg-gradient, …) are
    applied INLINE by MediaThemeRoot for instant theme switching — see
    app/_components/media/themeTokens.ts.
@@ -235,7 +245,6 @@ body {
   --rail: 96px;      /* left page gutter (clears the icon rail) */
   --gx: 56px;        /* right page gutter */
   --navpad: 0px;     /* bottom padding that clears the mobile tab bar */
-  --topbar: 0px;     /* height of the phone top bar, status bar area included */
   --grid-min: 206px; /* minmax() minimum for auto-fill poster grids */
 }
 /* From xl the rail becomes the 232px labelled sidebar (MediaRail) unless it is collapsed,
@@ -250,7 +259,6 @@ body {
     --rail: 16px;
     --gx: 16px;
     --navpad: 86px;
-    --topbar: calc(52px + env(safe-area-inset-top));
     --grid-min: 150px;
   }
 }

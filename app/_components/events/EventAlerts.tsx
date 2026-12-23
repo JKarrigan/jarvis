@@ -101,7 +101,7 @@ export function EventAlerts() {
   const visible = alerts.filter(e => shown.includes(alertKey(e)))
 
   return (
-    <div aria-live="polite" className="pointer-events-none fixed inset-x-3 top-3 z-[70] flex flex-col items-end gap-2 sm:inset-x-auto sm:bottom-4 sm:right-4 sm:top-auto">
+    <div aria-live="polite" className="pointer-events-none fixed inset-x-3 top-[calc(var(--topbar)+8px)] z-[70] flex flex-col items-end gap-2 sm:inset-x-auto sm:bottom-4 sm:right-4 sm:top-auto">
       <AnimatePresence>
         {visible.map(event => (
           <AlertToast
