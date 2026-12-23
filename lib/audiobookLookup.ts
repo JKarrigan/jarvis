@@ -1,5 +1,5 @@
 import 'server-only'
-import { alignChapters, htmlToText, isPlaceholderName, narratorNames, sameLength, sameWork, type FoundDetails } from './audiobookMatch'
+import { alignChapters, chooseNames, htmlToText, mostlyNamed, narratorNames, sameLength, sameWork, type Alignment, type FoundDetails } from './audiobookMatch'
 
 // ---------------------------------------------------------------------------
 // Narrator, description and chapter names for an audiobook. Audible's catalogue finds the
@@ -11,7 +11,7 @@ import { alignChapters, htmlToText, isPlaceholderName, narratorNames, sameLength
 const REQUEST_TIMEOUT_MS = 8_000
 /** For the whole lookup: the dialog waits for it before saving. */
 const LOOKUP_TIMEOUT_MS = 15_000
-/** Catalogues tried in turn; the UK one carries editions the US one doesn't. */
+/** The UK catalogue carries editions, and chapter names, the US one doesn't. */
 const REGIONS = [{ code: 'us', host: 'api.audible.com' }, { code: 'uk', host: 'api.audible.co.uk' }] as const
 const MAX_EDITIONS = 4
 
@@ -38,60 +38,63 @@ async function getJson<T>(url: string, deadline: AbortSignal): Promise<T> {
   return res.json() as Promise<T>
 }
 
-async function editions(host: string, q: LookupQuery, deadline: AbortSignal): Promise<Product[]> {
+interface Edition extends Product { asin: string; region: string }
+
+/** Every listing of this title in one catalogue, whatever its length. */
+async function editions(region: string, host: string, q: LookupQuery, deadline: AbortSignal): Promise<Edition[]> {
   const params = new URLSearchParams({
     title: q.title, author: q.author, num_results: '50', response_groups: 'contributors,product_attrs,product_desc,product_extended_attrs',
   })
   const { products = [] } = await getJson<{ products?: Product[] }>(`https://${host}/1.0/catalog/products?${params}`, deadline)
   return products
-    .filter(p => /^[A-Z0-9]{10}$/.test(p.asin ?? '') && sameWork(p.title ?? '', q.title) && sameLength(q.duration, p.runtime_length_min))
-    .sort((a, b) => Math.abs(a.runtime_length_min! * 60 - q.duration) - Math.abs(b.runtime_length_min! * 60 - q.duration))
-    .slice(0, MAX_EDITIONS)
+    .filter((p): p is Product & { asin: string } => /^[A-Z0-9]{10}$/.test(p.asin ?? '') && sameWork(p.title ?? '', q.title))
+    .map(p => ({ ...p, region }))
 }
 
-async function chapterNames(asin: string, region: string, q: LookupQuery, deadline: AbortSignal): Promise<{ titles: string[]; score: number } | null> {
-  if (q.chapterStarts.length < 2) return null
+async function align(e: Edition, q: LookupQuery, deadline: AbortSignal): Promise<Alignment | null> {
   try {
-    const { chapters = [] } = await getJson<{ chapters?: { title?: string; lengthMs?: number }[] }>(`https://api.audnex.us/books/${asin}/chapters?region=${region}`, deadline)
+    const { chapters = [] } = await getJson<{ chapters?: { title?: string; lengthMs?: number }[] }>(`https://api.audnex.us/books/${e.asin}/chapters?region=${e.region}`, deadline)
     return alignChapters(q.chapterStarts, q.duration, chapters.map(c => ({ title: String(c.title ?? ''), length: Number(c.lengthMs) / 1000 || 0 })))
   } catch {
     return null // the edition's narrator and description are still useful
   }
 }
 
+const narrators = (e: Edition) => (e.narrators ?? []).map(n => n.name?.trim() ?? '').filter(Boolean)
+/** Enough agreement to trust the chapter names of an edition whose total length differs. */
+const surely = (a: Alignment | null) => Boolean(a && a.score >= 0.7 && a.matches >= 5)
+
 /**
  * Details of the edition that is this recording, or null when no edition has its length.
- * Throws when the catalogue can't be reached at all.
+ * Throws when neither catalogue can be reached.
  */
 export async function lookupAudiobook(q: LookupQuery): Promise<FoundDetails | null> {
   const deadline = AbortSignal.timeout(LOOKUP_TIMEOUT_MS)
-  let failure: unknown
-  let answered = false
-  let fallback: FoundDetails | null = null
-  for (const { code, host } of REGIONS) {
-    let found: Product[]
-    try {
-      found = await editions(host, q, deadline)
-      answered = true
-    } catch (e) {
-      failure = e
-      continue
-    }
-    const scored = await Promise.all(found.map(async p => ({ p, chapters: await chapterNames(p.asin!, code, q, deadline) })))
-    scored.sort((a, b) => (b.chapters?.score ?? 0) - (a.chapters?.score ?? 0)) // stable: closest length first
-    const top = scored[0]
-    if (!top) continue
-    const names = top.chapters?.titles
-    const details: FoundDetails = {
-      narrator: narratorNames((top.p.narrators ?? []).map(n => n.name ?? '')) || undefined,
-      synopsis: htmlToText(top.p.publisher_summary ?? '').slice(0, 5000) || undefined,
-      // "Chapter 1, Chapter 2…" says no more than the file does.
-      chapterTitles: names?.every(isPlaceholderName) ? undefined : names,
-    }
-    // Matching chapters prove the edition; without them, see whether the next catalogue has them.
-    if (top.chapters || q.chapterStarts.length < 2) return details
-    fallback ??= details
+  const answers = await Promise.allSettled(REGIONS.map(r => editions(r.code, r.host, q, deadline)))
+  const failed = answers.filter(a => a.status === 'rejected')
+  if (failed.length === answers.length) throw failed[0].reason
+  const all = answers.flatMap(a => (a.status === 'fulfilled' ? a.value : []))
+  const off = (e: Edition) => Math.abs((e.runtime_length_min ?? 0) * 60 - q.duration)
+  const readChapters = (list: Edition[]) => Promise.all(list.slice(0, MAX_EDITIONS).map(async e => ({ e, a: q.chapterStarts.length > 1 ? await align(e, q, deadline) : null })))
+
+  const same = await readChapters(all.filter(e => sameLength(q.duration, e.runtime_length_min)).sort((a, b) => off(a) - off(b)))
+  if (same.length === 0) return null
+  // Lengths lining up prove the edition; the sort is stable, so ties stay closest first.
+  same.sort((a, b) => (b.a?.score ?? 0) - (a.a?.score ?? 0))
+  const top = same[0]
+
+  // No real names there: the same reader's recording may be listed again with them, longer
+  // or shorter by a foreword.
+  let others: typeof same = []
+  if (q.chapterStarts.length > 1 && !same.some(x => x.a && mostlyNamed(x.a.titles))) {
+    const readers = new Set(narrators(top.e))
+    others = (await readChapters(
+      all.filter(e => !sameLength(q.duration, e.runtime_length_min) && narrators(e).some(n => readers.has(n))).sort((a, b) => off(a) - off(b)),
+    )).filter(x => surely(x.a)).sort((a, b) => b.a!.score - a.a!.score)
   }
-  if (!answered) throw failure
-  return fallback
+  return {
+    narrator: narratorNames(narrators(top.e)) || undefined,
+    synopsis: htmlToText(top.e.publisher_summary ?? '').slice(0, 5000) || undefined,
+    chapterTitles: chooseNames([...others, ...same].flatMap(x => (x.a ? [x.a.titles] : [])), q.chapterStarts),
+  }
 }

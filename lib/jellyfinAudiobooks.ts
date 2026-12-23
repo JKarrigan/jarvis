@@ -349,6 +349,34 @@ export async function setAudiobookFinished(id: string, finished: boolean): Promi
   return (await setPlayed(id, finished)) !== 'failed'
 }
 
+type EditableItem = Record<string, unknown> & {
+  Type?: string
+  AlbumArtist?: string
+  AlbumArtists?: { Name: string }[]
+  Artists?: string[]
+  People?: { Name: string; Type?: string; Role?: string }[]
+}
+
+/**
+ * Post a fetched item back with changes. Jellyfin saves the author from AlbumArtists and
+ * ArtistItems, but leaves out of those anyone it hasn't made an artist entry for yet (an
+ * author new to the library, until the scan ends), so sending the item back as fetched
+ * would erase them. The plain AlbumArtist / Artists names are always there: use those.
+ */
+async function saveItem(id: string, item: EditableItem, author?: string): Promise<boolean> {
+  const was = item.AlbumArtist
+  const name = author ?? was
+  const artists = (item.Artists ?? []).map(a => (author && a === was ? author : a))
+  const listed = item.AlbumArtists ?? []
+  const res = await jfPost(`/Items/${encodeURIComponent(id)}`, {
+    ...item,
+    AlbumArtist: name,
+    AlbumArtists: name && (author || !listed.some(a => a.Name === name)) ? [{ Name: name }] : listed,
+    ArtistItems: (artists.length > 0 ? artists : name ? [name] : []).map(Name => ({ Name })),
+  })
+  return res.ok
+}
+
 /** Save edited details. Chapter names stay in this app's DB; the rest is written to the
     Jellyfin item the same way the dashboard's "Edit metadata" form does (fetch the full
     item, change fields, post it back) — the file on the NAS is never modified. */
@@ -356,11 +384,11 @@ export async function updateAudiobook(id: string, edit: AudiobookEdit): Promise<
   if (edit.chapterTitles) {
     setSetting(chapterNamesKey(id), JSON.stringify(edit.chapterTitles.map(t => t.trim().slice(0, 200))))
   }
-  const touchesJellyfin = edit.narrator !== undefined || edit.year !== undefined || edit.synopsis !== undefined
+  const touchesJellyfin = edit.author !== undefined || edit.narrator !== undefined || edit.year !== undefined || edit.synopsis !== undefined
   if (!touchesJellyfin || isMockMode()) return true
   try {
     const { userId } = await getSession()
-    const item = await jfJson<Record<string, unknown> & { Type?: string; People?: { Name: string; Type?: string; Role?: string }[] }>(
+    const item = await jfJson<EditableItem>(
       `/Users/${encodeURIComponent(userId)}/Items/${encodeURIComponent(id)}`,
     )
     if (item.Type !== 'AudioBook') return false
@@ -372,8 +400,7 @@ export async function updateAudiobook(id: string, edit: AudiobookEdit): Promise<
       const name = edit.narrator.trim()
       item.People = name ? [...others, { Name: name, Type: 'Composer', Role: 'Narrator' }] : others
     }
-    const res = await jfPost(`/Items/${encodeURIComponent(id)}`, item)
-    return res.ok
+    return await saveItem(id, item, edit.author?.trim() || undefined)
   } catch {
     return false
   }
@@ -407,11 +434,8 @@ export async function findAudiobookByFolder(key: string): Promise<string | null>
 /** Make the item show this title and author. A no-op when its tags already say so. */
 export async function applyAudiobookIdentity(id: string, { title, author }: { title: string; author: string }): Promise<boolean> {
   const { userId } = await getSession()
-  const item = await jfJson<RawAudiobook & Record<string, unknown>>(`/Users/${encodeURIComponent(userId)}/Items/${encodeURIComponent(id)}`)
+  const item = await jfJson<RawAudiobook & EditableItem>(`/Users/${encodeURIComponent(userId)}/Items/${encodeURIComponent(id)}`)
   const shown = toAudiobook(item)
   if (shown.title === title && shown.author === author) return true
-  const res = await jfPost(`/Items/${encodeURIComponent(id)}`, {
-    ...item, Name: title, Album: title, AlbumArtist: author, AlbumArtists: [{ Name: author }],
-  })
-  return res.ok
+  return saveItem(id, { ...item, Name: title, Album: title }, author)
 }

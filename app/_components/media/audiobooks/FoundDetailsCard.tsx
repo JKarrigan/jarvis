@@ -74,9 +74,9 @@ function Found({ found }: { found: FoundDetails }) {
       {found.chapterTitles
         ? (
           <details>
-            <summary className={SUMMARY}>{found.chapterTitles.length} chapter names</summary>
+            <summary className={SUMMARY}>{found.chapterTitles.filter(Boolean).length} chapter names</summary>
             <ol className="mt-1.5 list-decimal pl-6">
-              {found.chapterTitles.map((t, i) => <li key={i}>{t}</li>)}
+              {found.chapterTitles.map((t, i) => <li key={i}>{t || <span className="text-zinc-500">keeps the file’s name</span>}</li>)}
             </ol>
           </details>
         )

@@ -312,9 +312,11 @@ export interface AudiobookPlayback {
   playMethodLabel: string
 }
 
-/** Editable audiobook details. Description/narrator/year are written to Jellyfin; chapter
+/** Editable audiobook details. Author/description/narrator/year are written to Jellyfin; chapter
     names are kept by this app (Jellyfin has no chapters for audiobooks to rename). */
 export interface AudiobookEdit {
+  /** Blank is ignored: a book always keeps an author once it has one. */
+  author?: string
   narrator?: string
   year?: number | null
   synopsis?: string

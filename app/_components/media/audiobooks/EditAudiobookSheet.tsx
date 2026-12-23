@@ -21,6 +21,7 @@ const listed = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).jo
 export function EditAudiobookSheet({ book, onClose }: { book: AudiobookDetail; onClose: () => void }) {
   const router = useRouter()
   const { book: loaded, refreshBook } = useAudiobookPlayer()
+  const [author, setAuthor] = useState(book.author ?? '')
   const [narrator, setNarrator] = useState(book.narrator ?? '')
   const [year, setYear] = useState(book.year ? String(book.year) : '')
   const [synopsis, setSynopsis] = useState(book.synopsis ?? '')
@@ -54,7 +55,7 @@ export function EditAudiobookSheet({ book, onClose }: { book: AudiobookDetail; o
 
   async function lookUp() {
     const found = await runLookup({
-      title: book.title, author: book.author ?? '', duration: book.duration, chapterStarts: multi ? book.chapters.map(c => c.start) : [],
+      title: book.title, author: author.trim(), duration: book.duration, chapterStarts: multi ? book.chapters.map(c => c.start) : [],
     })
     if (found) fill(found, false)
   }
@@ -73,6 +74,7 @@ export function EditAudiobookSheet({ book, onClose }: { book: AudiobookDetail; o
     // another device, or looked up since), and untouched fields must not undo that.
     const nextYear = year.trim() ? Number(year) : null
     const edit: AudiobookEdit = {
+      ...(author.trim() && author.trim() !== book.author ? { author: author.trim() } : {}),
       ...(narrator !== (book.narrator ?? '') ? { narrator } : {}),
       ...(synopsis !== (book.synopsis ?? '') ? { synopsis } : {}),
       ...(nextYear !== (book.year ?? null) ? { year: nextYear } : {}),
@@ -135,6 +137,10 @@ export function EditAudiobookSheet({ book, onClose }: { book: AudiobookDetail; o
             )}
           </AnimatePresence>
         </div>
+        <label className="block">
+          <span className={LABEL}>Author</span>
+          <input value={author} onChange={e => setAuthor(e.target.value)} maxLength={200} className={FIELD} />
+        </label>
         <div className="flex gap-3">
           <label className="min-w-0 flex-1">
             <span className={LABEL}>Narrator</span>
