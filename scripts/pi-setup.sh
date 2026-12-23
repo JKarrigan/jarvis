@@ -16,30 +16,15 @@ if ! command -v pm2 &>/dev/null; then
   npm install -g pm2
 fi
 
-# 3. Create the post-receive hook. REPO_DIR is baked in at setup time; the
-#    rest is expanded when the hook runs.
+# 3. Create the post-receive hook. It only calls scripts/pi-deploy.sh, so changes to the
+#    deploy arrive with a push. REPO_DIR is baked in at setup time.
 HOOK="$REPO_DIR/.git/hooks/post-receive"
 cat > "$HOOK" <<HOOK_EOF
 #!/bin/bash
-set -euo pipefail
-# Git runs hooks with GIT_DIR set to .git; unset it so npm/next/git calls below
-# see the working tree normally.
+# Git runs hooks with GIT_DIR set to .git; unset it so npm/next/git calls see the
+# working tree normally.
 unset GIT_DIR GIT_WORK_TREE
-REPO_DIR="$REPO_DIR"
-cd "\$REPO_DIR"
-
-echo "==> Installing dependencies (incl. dev: the build needs tailwind/postcss/typescript)"
-npm ci --no-audit --no-fund
-
-echo "==> Building"
-NODE_OPTIONS=--max-old-space-size=1536 npm run build
-
-echo "==> Pruning dev dependencies"
-npm prune --omit=dev --no-audit --no-fund
-
-echo "==> Reloading"
-pm2 startOrReload ecosystem.config.cjs --update-env
-pm2 save
+exec bash "$REPO_DIR/scripts/pi-deploy.sh"
 HOOK_EOF
 chmod +x "$HOOK"
 

@@ -207,8 +207,15 @@ From the laptop, after merging the branch into `main`:
 git push pi main
 ```
 
-The hook installs (with dev dependencies, the build needs them), builds, prunes
-and reloads PM2. First start after this release:
+The hook runs `scripts/pi-deploy.sh`: it installs, builds and prunes in
+`~/air-gradient-build`, so the running app is untouched and a failed build changes
+nothing. Then it swaps `.next` and `node_modules` in and reloads PM2 (the app is away
+for a second or two). If the new version doesn't answer within a minute, the previous
+one (kept in `~/air-gradient-previous`) is put back and the push prints `FAILED`. The
+source files in the checkout stay at the pushed commit either way. Run
+`bash scripts/pi-deploy.sh` on the Pi to repeat a deploy by hand.
+
+First start after this release:
 
 - prunes readings older than 30 days and closes the four events stuck since
   May/June (same retention policy as before, now applied on a timer),
