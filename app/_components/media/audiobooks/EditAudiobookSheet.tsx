@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Sheet } from '../Sheet'
 import type { AudiobookDetail, AudiobookEdit } from '../types'
 import { useAudiobookPlayer } from './AudiobookPlayer'
+import { CoverField, useCoverPick } from './CoverField'
 import { useLookup } from './useLookup'
 import { isPlaceholderName, type FoundDetails } from '@/lib/audiobookMatch'
 
@@ -15,7 +16,7 @@ const LABEL = 'mb-1.5 block text-xs font-semibold uppercase tracking-[0.1em] tex
 const listed = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : items[0])
 
 /**
- * Edit what Jellyfin can't fill in for audiobooks: description, narrator, year — and the
+ * Edit what Jellyfin can't fill in for audiobooks: cover, description, narrator, year — and the
  * chapter names, pasted one per line (files usually ship with "Track 001"-style markers).
  */
 export function EditAudiobookSheet({ book, onClose }: { book: AudiobookDetail; onClose: () => void }) {
@@ -27,7 +28,9 @@ export function EditAudiobookSheet({ book, onClose }: { book: AudiobookDetail; o
   const [synopsis, setSynopsis] = useState(book.synopsis ?? '')
   const [names, setNames] = useState(book.chapters.map(c => c.title).join('\n'))
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
+  const cover = useCoverPick()
+  const [dragging, setDragging] = useState(false)
 
   const { state: lookup, run: runLookup } = useLookup()
   /** What the lookup put in the form, and what it found but left alone because something was there. */
@@ -80,29 +83,65 @@ export function EditAudiobookSheet({ book, onClose }: { book: AudiobookDetail; o
       ...(nextYear !== (book.year ?? null) ? { year: nextYear } : {}),
       ...(multi && names !== book.chapters.map(c => c.title).join('\n') ? { chapterTitles: lines.slice(0, book.chapters.length) } : {}),
     }
-    if (Object.keys(edit).length === 0) { onClose(); return }
-    setBusy(true)
-    setFailed(false)
-    try {
-      const res = await fetch(`/api/jellyfin/audiobooks/${encodeURIComponent(book.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(edit),
-      })
-      if (!res.ok) throw new Error()
+    const edited = Object.keys(edit).length > 0
+    if (!edited && !cover.picked) { onClose(); return }
+    const url = `/api/jellyfin/audiobooks/${encodeURIComponent(book.id)}`
+    const show = async () => {
       if (loaded?.id === book.id) await refreshBook()
       router.refresh()
+    }
+    setBusy(true)
+    setFailed(null)
+    let detailsSaved = false
+    try {
+      if (edited) {
+        const res = await fetch(url, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(edit),
+        })
+        if (!res.ok) throw new Error()
+        detailsSaved = true
+      }
+      if (cover.picked) {
+        const res = await fetch(`${url}/cover`, { method: 'POST', body: cover.picked.file })
+        if (res.status === 415) throw new Error('This image can’t be used as a cover. Try a JPEG or PNG.')
+        if (!res.ok) throw new Error()
+      }
+      await show()
       onClose()
-    } catch {
-      setFailed(true)
+    } catch (err) {
+      const why = (err instanceof Error && !(err instanceof TypeError) && err.message)
+        || 'Couldn’t save — check that Jellyfin is reachable, then try again.'
+      setFailed(detailsSaved ? `The details are saved, but not the cover. ${why}` : why)
+      if (detailsSaved) await show()
     } finally {
       setBusy(false)
     }
   }
 
+  /** Dropped anywhere on the form: next to the cover, the browser would open the image instead. */
+  const dropTarget = {
+    onDragOver: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes('Files')) return
+      e.preventDefault()
+      setDragging(true)
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false)
+    },
+    onDrop: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes('Files')) return
+      e.preventDefault()
+      setDragging(false)
+      const file = e.dataTransfer.files[0]
+      if (file && !busy) void cover.pick(file)
+    },
+  }
+
   return (
     <Sheet onClose={onClose} wide label="Edit details">
-      <form onSubmit={save} className="space-y-4 p-5">
+      <form onSubmit={save} {...dropTarget} className="space-y-4 p-5">
         <div>
           <div className="flex items-center justify-between gap-3">
             <h3 className="text-lg font-semibold text-zinc-100">Edit details</h3>
@@ -137,6 +176,7 @@ export function EditAudiobookSheet({ book, onClose }: { book: AudiobookDetail; o
             )}
           </AnimatePresence>
         </div>
+        <CoverField book={book} picked={cover.picked} error={cover.error} dragging={dragging} disabled={busy} onPick={cover.pick} onClear={cover.clear} />
         <label className="block">
           <span className={LABEL}>Author</span>
           <input value={author} onChange={e => setAuthor(e.target.value)} maxLength={200} className={FIELD} />
@@ -175,7 +215,21 @@ export function EditAudiobookSheet({ book, onClose }: { book: AudiobookDetail; o
             </span>
           </label>
         )}
-        {failed && <p className="text-sm text-red-300">Couldn’t save — check that Jellyfin is reachable, then try again.</p>}
+        <AnimatePresence initial={false}>
+          {failed && (
+            <motion.p
+              key="failed"
+              role="alert"
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.2, ease: 'easeOut' }}
+              className="overflow-hidden text-sm text-red-300"
+            >
+              {failed}
+            </motion.p>
+          )}
+        </AnimatePresence>
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={onClose} className="rounded-xl px-4 py-2 text-sm font-semibold text-zinc-300 hover:bg-white/5">Cancel</button>
           <button type="submit" disabled={busy} className="rounded-xl bg-amber-300 px-5 py-2 text-sm font-semibold text-zinc-900 disabled:opacity-40">

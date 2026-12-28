@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -13,6 +13,7 @@ import { useAudiobookPlayer, useBookPosition, useBookRate } from './AudiobookPla
 import { BookProgress, ChapterList, Cover } from './parts'
 import { chapterAt, length } from './format'
 import { DownloadButton, DownloadNote } from './DownloadControls'
+import { refreshStored } from './downloads'
 import { dropPlace } from './places'
 
 // The edit form is rarely opened — load it on demand.
@@ -33,6 +34,9 @@ export function AudiobookDetailView({ book, more }: { book: AudiobookDetail; mor
   const [showAll, setShowAll] = useState(false)
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState(false)
+
+  // This is the server's latest description, also right after an edit: a download follows it.
+  useEffect(() => { void refreshStored(book) }, [book])
 
   const isLoaded = loaded?.id === book.id
   const started = !book.finished && position > 30

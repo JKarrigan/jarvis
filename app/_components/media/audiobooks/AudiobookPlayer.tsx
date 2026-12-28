@@ -331,7 +331,12 @@ export function AudiobookPlayerProvider({ children }: { children: React.ReactNod
       coverUrl: (useLocal ? local.stored.book.coverUrl : undefined) ?? base.coverUrl,
     }
     if (fresh && !ours) adoptPlace(id, fresh)
-    if (fresh && useLocal) void refreshStored(fresh)
+    if (fresh && useLocal) {
+      void refreshStored(fresh).then(coverUrl => {
+        // The cover was replaced since the download.
+        if (coverUrl) setBook(b => (b?.id === id && b.coverUrl !== coverUrl ? { ...b, coverUrl } : b))
+      })
+    }
 
     const chapter = opts.chapterIndex != null ? next.chapters[opts.chapterIndex] : undefined
     // Resume wherever a position is saved, even when Jellyfin flags the book Played

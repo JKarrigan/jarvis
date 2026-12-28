@@ -25,6 +25,9 @@ export interface StoredBook {
   id: string
   /** As the server described it; the cover is inlined as a data URL. */
   book: AudiobookDetail
+  /** Where that cover came from: another address means it was replaced since. Missing on
+      downloads made before covers could be changed. */
+  coverSrc?: string
   source: AudiobookPlayback
   size: number
   type: string
@@ -182,6 +185,16 @@ async function inlineCover(url: string | undefined): Promise<string | undefined>
   })
 }
 
+/** The book with its cover inlined. A cover that can't be fetched now leaves the old one
+    (and its `coverSrc`) in place, so the next refresh tries again. */
+async function withCover(book: AudiobookDetail, old?: StoredBook): Promise<Pick<StoredBook, 'book' | 'coverSrc'>> {
+  const src = book.coverUrl
+  const kept = { book: { ...book, coverUrl: old?.book.coverUrl }, coverSrc: old?.coverSrc }
+  if (!src || (kept.book.coverUrl && src === old?.coverSrc)) return kept
+  const coverUrl = await inlineCover(src)
+  return coverUrl ? { book: { ...book, coverUrl }, coverSrc: src } : kept
+}
+
 /** Bytes [from, to] of the file, checked: exactly those bytes, of the same file as before. */
 async function fetchPiece(url: string, from: number, to: number, signal: AbortSignal) {
   const c = new AbortController()
@@ -225,7 +238,7 @@ async function run(id: string, signal: AbortSignal) {
       const { quota, usage } = await navigator.storage.estimate().catch(() => ({ quota: undefined, usage: undefined }))
       if (quota !== undefined && quota - (usage ?? 0) < piece.size + HEADROOM) throw new DownloadError('Not enough free space on this device.')
       stored = {
-        id, book: { ...book, coverUrl: await inlineCover(book.coverUrl) }, source,
+        id, ...await withCover(book), source,
         size: piece.size, type: piece.type, version: piece.version,
         pieces: Math.ceil(piece.size / PIECE), have: 0, savedAt: Date.now(),
       }
@@ -340,15 +353,21 @@ export async function openDownload(id: string): Promise<{ stored: StoredBook; ur
   return { stored, url: URL.createObjectURL(blob) }
 }
 
-/** Keep the stored description current (chapter names, author) when the server's is at hand. */
-export async function refreshStored(book: AudiobookDetail) {
+/** Keep what is stored about a downloaded book current (chapter names, author, cover) when
+    the server's description is at hand. Resolves to its cover, or undefined if not downloaded. */
+export async function refreshStored(book: AudiobookDetail): Promise<string | undefined> {
+  await loadDownloads()
   const cur = state.get(book.id)?.stored
-  if (!cur || !isWhole(cur)) return
-  const { coverUrl } = cur.book
-  const next: StoredBook = { ...cur, book: { ...book, coverUrl: coverUrl ?? await inlineCover(book.coverUrl) } }
-  if (JSON.stringify(next.book) === JSON.stringify(cur.book)) return
-  await tx('readwrite', b => { b.put(next) }).catch(() => { })
-  if (state.get(book.id)?.stored === cur) set(book.id, { title: book.title, stored: next })
+  if (!cur || !isWhole(cur)) return undefined
+  const next: StoredBook = { ...cur, ...await withCover(book, cur) }
+  // Removed or refreshed while the cover was on its way.
+  const now = state.get(book.id)?.stored
+  if (now !== cur) return now?.book.coverUrl
+  if (next.coverSrc !== cur.coverSrc || JSON.stringify(next.book) !== JSON.stringify(cur.book)) {
+    set(book.id, { title: book.title, stored: next })
+    await tx('readwrite', b => { b.put(next) }).catch(() => { })
+  }
+  return next.book.coverUrl
 }
 
 export const downloadedIds = () => [...state.values()].filter(d => d.status === 'done').map(d => d.id)

@@ -292,6 +292,25 @@ export function jfDelete(path: string, params: Params = {}): Promise<Response> {
   return jfFetch(path, { method: 'DELETE', params })
 }
 
+/** Make a JPEG the item's Primary image, replacing the one it had. Jellyfin serves (and
+    resizes) it from then on, in this app and in its own clients. */
+export async function savePrimaryImage(id: string, jpeg: Uint8Array): Promise<boolean> {
+  if (isMockMode()) return false
+  try {
+    const res = await jfFetch(`/Items/${encodeURIComponent(id)}/Images/Primary`, {
+      method: 'POST',
+      // Jellyfin's image upload takes the file base64-encoded in the body.
+      headers: { 'Content-Type': 'image/jpeg' },
+      body: Buffer.from(jpeg).toString('base64'),
+      timeoutMs: 30_000,
+    })
+    if (!res.ok) console.error(`[jellyfin] refused the image for ${id} (${res.status})`)
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
 /** Bounded-concurrency map (keeps a burst of per-item queries from swamping the NAS). */
 async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length)

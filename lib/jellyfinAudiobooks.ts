@@ -6,7 +6,7 @@ import { cache } from 'react'
 import { ticksToSeconds } from '@/app/_components/media/playback'
 import {
   BROWSER_PROFILE, directStream, fmtBytes, getSession, imageUrl, isItemId, isMockMode, isNotFound,
-  jfJson, jfPost, proxied, setPlayed, setResumePoint, upstreamAuthHeader,
+  jfJson, jfPost, proxied, savePrimaryImage, setPlayed, setResumePoint, upstreamAuthHeader,
 } from './jellyfinServer'
 import { END_MARGIN_S, newerPlace, type LocalPlace, type ServerPlace } from './audiobookPlace'
 import { getSetting, setSetting } from './db'
@@ -433,6 +433,14 @@ export async function updateAudiobook(id: string, edit: AudiobookEdit): Promise<
   } catch {
     return false
   }
+}
+
+/** Replace the book's cover. False when it isn't an audiobook, or Jellyfin won't take it. */
+export async function saveAudiobookCover(id: string, jpeg: Uint8Array): Promise<boolean> {
+  if (isMockMode()) return false
+  const { userId } = await getSession()
+  const item = await jfJson<EditableItem>(`/Users/${encodeURIComponent(userId)}/Items/${encodeURIComponent(id)}`)
+  return item.Type === 'AudioBook' && savePrimaryImage(id, jpeg)
 }
 
 // ── Books added from the app (lib/audiobookUpload.ts) ──

@@ -187,24 +187,6 @@ export async function fetchEbookFile(id: string, range: string | null, signal?: 
   return res.ok || res.status === 206 ? res : null
 }
 
-/** Save a rendered page-1 JPEG as the item's Primary image, so Jellyfin serves (and
-    resizes) the cover from then on — in this app and in Jellyfin's own clients. */
-export async function saveEbookCover(id: string, jpeg: ArrayBuffer): Promise<boolean> {
-  if (isMockMode()) return false
-  try {
-    const res = await jfFetch(`/Items/${encodeURIComponent(id)}/Images/Primary`, {
-      method: 'POST',
-      // Jellyfin's image upload takes the file base64-encoded in the body.
-      headers: { 'Content-Type': 'image/jpeg' },
-      body: Buffer.from(jpeg).toString('base64'),
-      timeoutMs: 30_000,
-    })
-    return res.ok
-  } catch {
-    return false
-  }
-}
-
 /** Narration timings, produced offline by scripts/sync-narration.py and kept in this app's DB. */
 export function getNarrationSync(id: string): NarrationSync | null {
   try {

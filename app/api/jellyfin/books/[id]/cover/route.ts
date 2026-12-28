@@ -1,5 +1,6 @@
 import { assertSameOrigin } from '@/lib/http'
-import { getEbook, saveEbookCover } from '@/lib/jellyfinBooks'
+import { getEbook } from '@/lib/jellyfinBooks'
+import { savePrimaryImage } from '@/lib/jellyfinServer'
 import { TOO_LARGE, errorResponse, invalidId, itemIdParam, readCapped, tooLarge } from '../../../_lib/request'
 
 const MAX_BYTES = 3 * 1024 * 1024
@@ -24,7 +25,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const book = await getEbook(id)
     if (!book) return Response.json({ error: 'Not found' }, { status: 404 })
     if (book.coverUrl) return Response.json({ ok: true, skipped: true })
-    const ok = await saveEbookCover(id, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)
+    const ok = await savePrimaryImage(id, bytes)
     return Response.json({ ok }, { status: ok ? 200 : 502 })
   } catch (e) {
     return errorResponse(e)
