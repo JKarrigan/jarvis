@@ -17,6 +17,8 @@ https addresses, so on the plain addresses the download button is hidden.
   player says "Waiting for connection…" and carries on from the same second once home answers.
   iOS suspends a web app in the background once its sound stops, so with the phone locked it
   only carries on when the app is opened again. A downloaded book doesn't have this problem.
+- **Paused from the lock screen:** the play button there works for 30 minutes. After that iOS may
+  suspend the app, and the book plays again once the app is opened.
 - **Place:** kept on the device and sent when home answers. If another device has listened
   since, the newer place wins.
 - **Downloaded book:** plays from the device, online or not.

@@ -7,6 +7,7 @@ import { secondsToTicks, sendPlaybackReport, type ReportKind } from '../playback
 import { newerPlace, resumeAt } from '@/lib/audiobookPlace'
 import { isAway, markReachable, onBack, ping, timeoutSignal, watchConnection } from './connection'
 import { downloadedIds, loadDownloads, openDownload, refreshStored, removeDownload, watchDownloads } from './downloads'
+import { createPageAwake, type Awake } from './lockScreen'
 import { adoptPlace, confirmPlace, getPlace, notePlace, syncPlaces } from './places'
 
 /**
@@ -21,6 +22,9 @@ import { adoptPlace, confirmPlace, getPlace, notePlace, syncPlaces } from './pla
  * the device until the server has it (places.ts), a stream that dies waits for the
  * connection and carries on by itself, and a downloaded book (downloads.ts) plays from
  * the device and never notices.
+ *
+ * A book paused from the lock screen keeps the page awake (lockScreen.ts), or iOS would
+ * suspend it and the lock screen's play button would do nothing.
  */
 
 const STORAGE_KEY = 'reel.audiobook.v1'
@@ -207,6 +211,8 @@ export function AudiobookPlayerProvider({ children }: { children: React.ReactNod
   const notedAtRef = useRef(0)
   /** Seek + autoplay to apply once the new stream's metadata is in. */
   const pendingRef = useRef<{ time: number; autoplay: boolean } | null>(null)
+  /** Keeps the page running while the book is paused from the lock screen (made in an effect). */
+  const awakeRef = useRef<Awake | null>(null)
   /** Set below; the wait above needs `load`, which needs the wait. */
   const retryWaitRef = useRef<() => void>(() => { })
   useEffect(() => { bookRef.current = book }, [book])
@@ -433,6 +439,7 @@ export function AudiobookPlayerProvider({ children }: { children: React.ReactNod
     if (!audio) return
     // iOS only lets an element play later (once the book has loaded) if a tap touched it first.
     if (!audio.getAttribute('src')) audio.load()
+    awakeRef.current?.prime()
     const dead = statusRef.current === 'error' || statusRef.current === 'waiting' || audio.error != null
     if (bookRef.current?.id === id && sourceRef.current) {
       const chapter = opts.chapterIndex != null ? bookRef.current.chapters[opts.chapterIndex] : undefined
@@ -449,6 +456,7 @@ export function AudiobookPlayerProvider({ children }: { children: React.ReactNod
   /** Play the loaded book: the play button, and the lock screen's. */
   const resume = useCallback(() => {
     const audio = audioRef.current
+    awakeRef.current?.prime()
     if (waitRef.current) return retry()
     if (!audio || !sourceRef.current) return
     if (statusRef.current === 'error' || audio.error) return retry()
@@ -476,6 +484,17 @@ export function AudiobookPlayerProvider({ children }: { children: React.ReactNod
     if (waitRef.current) waitRef.current.opts = { ...waitRef.current.opts, autoplay: false }
     audioRef.current?.pause()
   }, [])
+
+  /** Pause from the lock screen, a headset or the car. The page has to stay awake to hear the
+      play that follows. While it does, iOS counts the silence as playing, so a headset button
+      (or taking the AirPods out) says pause again: that ends the silence and never starts the
+      book by surprise; the next press plays. */
+  const pauseFromOutside = useCallback(() => {
+    const audio = audioRef.current
+    if (audio && !audio.paused) awakeRef.current?.hold()
+    else awakeRef.current?.release()
+    pause()
+  }, [pause])
 
   const toggle = useCallback(() => {
     if (audioRef.current && !audioRef.current.paused) pause()
@@ -564,6 +583,7 @@ export function AudiobookPlayerProvider({ children }: { children: React.ReactNod
     const audio = audioRef.current
     loadTokenRef.current++
     stopSession()
+    awakeRef.current?.release()
     waitRef.current = null
     clearTimeout(waitTimerRef.current)
     if (audio) {
@@ -588,6 +608,18 @@ export function AudiobookPlayerProvider({ children }: { children: React.ReactNod
     if (prefs.bookId) void load(prefs.bookId, { autoplay: false })
   }, [load])
   /* eslint-enable react-hooks/set-state-in-effect */
+
+  // With the app open nothing needs keeping awake.
+  useEffect(() => {
+    const awake = createPageAwake()
+    awakeRef.current = awake
+    const onVisible = () => { if (!document.hidden) awake.release() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      awake.release()
+    }
+  }, [])
 
   // <audio> element events.
   useEffect(() => {
@@ -619,6 +651,11 @@ export function AudiobookPlayerProvider({ children }: { children: React.ReactNod
           body: JSON.stringify({ position: audio.currentTime }),
         }).then(r => { if (r.ok) setBook(cur => (cur && cur.id === b.id ? { ...cur, finished: false } : cur)) }).catch(() => { })
       }
+    }
+    // Only once there is sound again: until then (loading, no connection) the silence keeps
+    // the page running. The second play() keeps the lock screen on the book (lockScreen.ts).
+    const onPlaying = () => {
+      if (awakeRef.current?.release() && !audio.paused) void audio.play().catch(() => { })
     }
     const onPause = () => {
       setPlaying(false)
@@ -675,6 +712,7 @@ export function AudiobookPlayerProvider({ children }: { children: React.ReactNod
     }
     audio.addEventListener('loadedmetadata', onLoadedMetadata)
     audio.addEventListener('play', onPlay)
+    audio.addEventListener('playing', onPlaying)
     audio.addEventListener('pause', onPause)
     audio.addEventListener('timeupdate', onTimeUpdate)
     audio.addEventListener('seeked', onSeeked)
@@ -683,6 +721,7 @@ export function AudiobookPlayerProvider({ children }: { children: React.ReactNod
     return () => {
       audio.removeEventListener('loadedmetadata', onLoadedMetadata)
       audio.removeEventListener('play', onPlay)
+      audio.removeEventListener('playing', onPlaying)
       audio.removeEventListener('pause', onPause)
       audio.removeEventListener('timeupdate', onTimeUpdate)
       audio.removeEventListener('seeked', onSeeked)
@@ -763,11 +802,12 @@ export function AudiobookPlayerProvider({ children }: { children: React.ReactNod
     })
     const handlers: [MediaSessionAction, MediaSessionActionHandler][] = [
       ['play', resume],
-      ['pause', pause],
+      ['pause', pauseFromOutside],
       ['seekbackward', () => skip(-15)],
       ['seekforward', () => skip(30)],
       ['previoustrack', prevChapter],
       ['nexttrack', nextChapter],
+      ['seekto', ({ seekTime }) => { if (seekTime != null) seek(seekTime) }],
     ]
     for (const [action, handler] of handlers) {
       try { navigator.mediaSession.setActionHandler(action, handler) } catch { /* unsupported action */ }
@@ -778,7 +818,7 @@ export function AudiobookPlayerProvider({ children }: { children: React.ReactNod
       }
       navigator.mediaSession.metadata = null
     }
-  }, [book, resume, pause, skip, prevChapter, nextChapter])
+  }, [book, resume, pauseFromOutside, skip, prevChapter, nextChapter, seek])
 
   const value = useMemo<PlayerValue>(() => ({
     book, status, error, notice, setNotice, playing, rate, rates, volume, sleep, expanded, playMethodLabel,
