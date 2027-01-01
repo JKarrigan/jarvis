@@ -12,6 +12,8 @@ import {
 import { MIN_RATE, MAX_RATE, RATE_STEP, RATE_PRESETS, SLEEP_MINUTES, useAudiobookPlayer, useAudiobookTime, type SleepMode } from './AudiobookPlayer'
 import { Cover, ChapterList, ChapterSegments } from './parts'
 import { chapterAt, clock, length, timeLeft } from './format'
+import { useExpand } from './useExpand'
+import type { AudiobookDetail } from '../types'
 
 type SheetKind = 'speed' | 'sleep' | 'chapters' | null
 
@@ -181,16 +183,18 @@ function SpeedStepper({ onOpen, className, stepClass, labelClass, label }: {
   )
 }
 
-function MiniPlayer({ onSheet }: { onSheet: (k: SheetKind) => void }) {
-  const { book, status, error, sleep, skip, setExpanded, close } = useAudiobookPlayer()
+/** `book` is a prop, not context, in both players: it has to outlive the closing animation. */
+function MiniPlayer({ book, ref, onSheet }: { book: AudiobookDetail; ref: React.Ref<HTMLDivElement>; onSheet: (k: SheetKind) => void }) {
+  const { status, error, sleep, skip, setExpanded, close } = useAudiobookPlayer()
   const time = useAudiobookTime()
   const playBtn = usePlayButton()
-  if (!book) return null
   const chapter = chapterAt(book.chapters, time)
   const canPlay = status === 'ready' || status === 'loading'
   const subtitle = error ?? [book.chapters.length > 1 ? chapter?.title : undefined, book.author].filter(Boolean).join(' · ')
   return (
     <motion.div
+      ref={ref}
+      // Stays in place under the full player, which grows out of it and back (useExpand).
       initial={{ y: 110, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       exit={{ y: 110, opacity: 0, transition: { duration: 0.22, ease: [0.32, 0, 0.67, 0] } }}
@@ -205,7 +209,9 @@ function MiniPlayer({ onSheet }: { onSheet: (k: SheetKind) => void }) {
         aria-label={`Open player: ${book.title}`}
         className="flex min-w-0 flex-1 items-center gap-3 text-left md:w-[190px] md:flex-none xl:w-[290px]"
       >
-        <Cover book={book} rounded="rounded-[10px]" titleClass="" className="w-[46px] md:w-[52px] shadow-[0_6px_16px_rgba(0,0,0,0.5)]" />
+        <span data-mini-cover className="block shrink-0">
+          <Cover book={book} rounded="rounded-[10px]" titleClass="" className="w-[46px] md:w-[52px] shadow-[0_6px_16px_rgba(0,0,0,0.5)]" />
+        </span>
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="truncate text-[13.5px] font-bold text-ink md:text-[14px]">{book.title}</span>
           <span className={`truncate text-[12px] md:text-[12.5px] ${status === 'waiting' ? 'text-accent-soft' : error ? 'text-[var(--pass)]' : 'text-white/65'}`}>{subtitle}</span>
@@ -264,14 +270,19 @@ function MiniPlayer({ onSheet }: { onSheet: (k: SheetKind) => void }) {
   )
 }
 
-function NowPlaying({ onSheet, sheetOpen }: { onSheet: (k: SheetKind) => void; sheetOpen: boolean }) {
+function NowPlaying({ book, miniRef, onSheet, sheetOpen }: {
+  book: AudiobookDetail
+  miniRef: React.RefObject<HTMLDivElement | null>
+  onSheet: (k: SheetKind) => void
+  sheetOpen: boolean
+}) {
   const {
-    book, status, error, rate, volume, sleep, playMethodLabel,
+    status, error, rate, volume, sleep, playMethodLabel,
     toggle, skip, prevChapter, nextChapter, goToChapter, setVolume, setExpanded, close,
   } = useAudiobookPlayer()
   const time = useAudiobookTime()
   const playBtn = usePlayButton()
-  const rootRef = useRef<HTMLDivElement>(null)
+  const { rootRef, coverRef, closing, frame, cover, rest } = useExpand(miniRef)
   // A real modal: focus moves in and is trapped, Escape collapses it, focus returns on
   // close. Paused while an option sheet (itself a dialog) is open on top.
   useDialog(rootRef, () => setExpanded(false), { enabled: !sheetOpen })
@@ -290,7 +301,6 @@ function NowPlaying({ onSheet, sheetOpen }: { onSheet: (k: SheetKind) => void; s
     else if (e.key === 'ArrowRight') skip(30)
   }, { enabled: !sheetOpen, scope: rootRef })
 
-  if (!book) return null
   const chapter = chapterAt(book.chapters, time)
   const multi = book.chapters.length > 1
   const canPlay = status === 'ready' || status === 'loading'
@@ -309,11 +319,8 @@ function NowPlaying({ onSheet, sheetOpen }: { onSheet: (k: SheetKind) => void; s
       role="dialog"
       aria-modal="true"
       aria-label={`Now playing: ${book.title}`}
-      initial={{ y: '100%' }}
-      animate={{ y: 0 }}
-      exit={{ y: '100%', transition: { duration: 0.3, ease: [0.32, 0, 0.67, 0] } }}
-      transition={{ type: 'spring', bounce: 0.12, duration: 0.55 }}
-      className="fixed inset-0 z-50 overflow-y-auto bg-[#08060d]"
+      style={frame}
+      className={`fixed inset-0 z-50 overflow-y-auto bg-[#08060d] ${closing ? 'pointer-events-none' : ''}`}
     >
       {/* Backdrop: the book's own cover, blown up and defocused, so the whole screen takes
           on its colours; books without art fall back to their hue gradient. */}
@@ -330,7 +337,7 @@ function NowPlaying({ onSheet, sheetOpen }: { onSheet: (k: SheetKind) => void; s
       {/* A definite height (not min-height) on every size: the cover's slot below is a size
           container, and its `cqh` only resolves when the height chain above it is definite. */}
       <div className="relative flex h-full flex-col md:min-h-[600px]">
-        <header className={`flex shrink-0 items-center justify-between pt-[max(20px,env(safe-area-inset-top))] md:pt-[max(28px,env(safe-area-inset-top))] ${gutter}`}>
+        <motion.header style={rest} className={`flex shrink-0 items-center justify-between pt-[max(20px,env(safe-area-inset-top))] md:pt-[max(28px,env(safe-area-inset-top))] ${gutter}`}>
           <button type="button" aria-label="Collapse player" onClick={() => setExpanded(false)} className={glassBtn}>
             <ChevronDownIcon className="h-[22px] w-[22px]" />
           </button>
@@ -345,7 +352,7 @@ function NowPlaying({ onSheet, sheetOpen }: { onSheet: (k: SheetKind) => void; s
               <CloseIcon className="h-[18px] w-[18px]" />
             </button>
           </div>
-        </header>
+        </motion.header>
 
         {/* Stage: cover, controls, and a chapter rail that runs the full height.
             Phones stack them, and the cover takes whatever height the controls leave: its
@@ -355,17 +362,21 @@ function NowPlaying({ onSheet, sheetOpen }: { onSheet: (k: SheetKind) => void; s
             (`contents`) and the cover is sized off the viewport instead. */}
         <main className={`flex min-h-0 flex-1 flex-col gap-[clamp(10px,2dvh,20px)] py-[clamp(8px,1.6dvh,16px)] md:grid md:grid-cols-[auto_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:items-center md:gap-[clamp(28px,3.2vw,72px)] md:py-[clamp(16px,3vh,40px)] xl:grid-cols-[auto_minmax(0,1fr)_clamp(280px,22vw,400px)] ${gutter}`}>
           <div className="flex min-h-0 flex-1 items-center justify-center [container-type:size] md:contents">
-            <Cover
-              book={book}
-              rounded="rounded-[20px] md:rounded-[26px]"
-              titleClass="text-[clamp(13px,12cqmin,36px)] md:text-[clamp(28px,4vw,56px)]"
-              className="w-[min(100cqw,100cqh,340px)] rounded-[20px] [@container_(max-height:87px)]:hidden shadow-[0_40px_120px_rgba(0,0,0,0.65)] md:w-[min(38vw,60vh)] md:rounded-[26px] xl:w-[min(30vw,62vh)]"
-            />
+            <div ref={coverRef} className="w-[min(100cqw,100cqh,340px)] shrink-0 [--cover-r:20px] [@container_(max-height:87px)]:hidden md:w-[min(38vw,60vh)] md:[--cover-r:26px] xl:w-[min(30vw,62vh)]">
+              <motion.div style={cover} className="overflow-hidden shadow-[0_40px_120px_rgba(0,0,0,0.65)]">
+                <Cover
+                  book={book}
+                  rounded="rounded-none"
+                  titleClass="text-[clamp(13px,12cqmin,36px)] md:text-[clamp(28px,4vw,56px)]"
+                  className="w-full"
+                />
+              </motion.div>
+            </div>
           </div>
 
           {/* One column, one width: the scrubber, transport and option rows share both edges.
               Centred on phones, left-aligned beside the cover from md. */}
-          <div className="mx-auto flex w-full min-w-0 max-w-[560px] shrink-0 flex-col gap-[clamp(12px,2.6dvh,26px)] md:mx-0 md:shrink md:gap-[clamp(18px,3.2vh,40px)]">
+          <motion.div style={rest} className="mx-auto flex w-full min-w-0 max-w-[560px] shrink-0 flex-col gap-[clamp(12px,2.6dvh,26px)] md:mx-0 md:shrink md:gap-[clamp(18px,3.2vh,40px)]">
             <div className="flex flex-col items-center gap-1.5 text-center md:items-start md:gap-2.5 md:text-left">
               {multi && chapter && (
                 <div className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-accent-soft md:text-[12.5px]">
@@ -441,10 +452,10 @@ function NowPlaying({ onSheet, sheetOpen }: { onSheet: (k: SheetKind) => void; s
                 <Slider ariaLabel="Volume" fraction={volume} onChange={setVolume} />
               </div>
             </div>
-          </div>
+          </motion.div>
 
           {multi && (
-            <section aria-label="Chapters" className="hidden h-full min-h-0 flex-col overflow-hidden rounded-[22px] border border-white/10 bg-black/35 backdrop-blur-2xl xl:flex">
+            <motion.section style={rest} aria-label="Chapters" className="hidden h-full min-h-0 flex-col overflow-hidden rounded-[22px] border border-white/10 bg-black/35 backdrop-blur-2xl xl:flex">
               <div className="flex shrink-0 items-baseline justify-between px-5 pb-2.5 pt-[18px]">
                 <h2 className="text-[18px] font-bold tracking-[-0.01em] text-ink">Chapters</h2>
                 <span className="text-[13px] text-white/60">{book.chapters.length} · {length(book.duration)}</span>
@@ -452,19 +463,19 @@ function NowPlaying({ onSheet, sheetOpen }: { onSheet: (k: SheetKind) => void; s
               <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto px-2 pb-2">
                 <ChapterList chapters={book.chapters} position={time} rate={rate} started followCurrent showProgress rowClass="h-[52px] px-3" onSelect={goToChapter} />
               </div>
-            </section>
+            </motion.section>
           )}
         </main>
 
         {/* The whole book, edge to edge: one segment per chapter, each a jump target,
             numbered so it reads as the same position as the scrubber at book scale. */}
-        <footer className={`hidden shrink-0 flex-col gap-2.5 md:flex md:pb-[max(24px,env(safe-area-inset-bottom))] ${gutter}`}>
+        <motion.footer style={rest} className={`hidden shrink-0 flex-col gap-2.5 md:flex md:pb-[max(24px,env(safe-area-inset-bottom))] ${gutter}`}>
           <div className="flex items-baseline justify-between text-[13.5px] text-white/60">
             <span>Whole book · {bookPercent}% through</span>
             <span className="font-bold text-accent-soft">{timeLeft(book.duration - time, rate)}</span>
           </div>
           <ChapterSegments chapters={book.chapters} position={time} className="h-2.5" labels={multi} onSeek={multi ? goToChapter : undefined} />
-        </footer>
+        </motion.footer>
         {/* Phones have no footer bar; keep the bottom safe area clear. */}
         <div aria-hidden="true" className="h-[max(18px,env(safe-area-inset-bottom))] shrink-0 md:hidden" />
       </div>
@@ -504,11 +515,12 @@ function PlayerNotice() {
 export function AudiobookPlayerChrome() {
   const { book, expanded } = useAudiobookPlayer()
   const [sheet, setSheet] = useState<SheetKind>(null)
+  const miniRef = useRef<HTMLDivElement>(null)
   return (
     <>
       <PlayerNotice />
-      <AnimatePresence>{book && !expanded && <MiniPlayer key="mini" onSheet={setSheet} />}</AnimatePresence>
-      <AnimatePresence>{book && expanded && <NowPlaying key="full" onSheet={setSheet} sheetOpen={sheet != null} />}</AnimatePresence>
+      <AnimatePresence>{book && <MiniPlayer key="mini" ref={miniRef} book={book} onSheet={setSheet} />}</AnimatePresence>
+      <AnimatePresence>{book && expanded && <NowPlaying key="full" book={book} miniRef={miniRef} onSheet={setSheet} sheetOpen={sheet != null} />}</AnimatePresence>
       <AnimatePresence>{sheet && <PlayerSheet key={sheet} kind={sheet} onClose={() => setSheet(null)} />}</AnimatePresence>
     </>
   )
