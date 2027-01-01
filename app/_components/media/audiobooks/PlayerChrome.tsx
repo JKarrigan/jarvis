@@ -13,6 +13,7 @@ import { MIN_RATE, MAX_RATE, RATE_STEP, RATE_PRESETS, SLEEP_MINUTES, useAudioboo
 import { Cover, ChapterList, ChapterSegments } from './parts'
 import { chapterAt, clock, length, timeLeft } from './format'
 import { useExpand } from './useExpand'
+import { useBlurredCover } from './blurredCover'
 import type { AudiobookDetail } from '../types'
 
 type SheetKind = 'speed' | 'sleep' | 'chapters' | null
@@ -270,19 +271,30 @@ function MiniPlayer({ book, ref, onSheet }: { book: AudiobookDetail; ref: React.
   )
 }
 
-function NowPlaying({ book, miniRef, onSheet, sheetOpen }: {
+/** One copy of the big cover. Not `Cover` when there is art: that one fades its image in. */
+function BigCover({ book, rounded }: { book: AudiobookDetail; rounded: string }) {
+  if (!book.coverUrl) {
+    return <Cover book={book} rounded={rounded} titleClass="text-[clamp(13px,12cqmin,36px)] md:text-[clamp(28px,4vw,56px)]" className="w-full" />
+  }
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={book.coverUrl} alt="" width={640} height={640} decoding="sync" className={`block aspect-square w-full bg-[#0a0810] object-cover ${rounded}`} />
+}
+
+function NowPlaying({ book, wash, miniRef, onSheet, sheetOpen }: {
   book: AudiobookDetail
+  /** The cover's colours, blurred (useBlurredCover). */
+  wash: string | undefined
   miniRef: React.RefObject<HTMLDivElement | null>
   onSheet: (k: SheetKind) => void
   sheetOpen: boolean
 }) {
   const {
-    status, error, rate, volume, sleep, playMethodLabel,
+    book: loaded, status, error, rate, volume, sleep, playMethodLabel,
     toggle, skip, prevChapter, nextChapter, goToChapter, setVolume, setExpanded, close,
   } = useAudiobookPlayer()
   const time = useAudiobookTime()
   const playBtn = usePlayButton()
-  const { rootRef, coverRef, closing, frame, cover, rest } = useExpand(miniRef)
+  const { rootRef, closing } = useExpand(miniRef, !loaded)
   // A real modal: focus moves in and is trapped, Escape collapses it, focus returns on
   // close. Paused while an option sheet (itself a dialog) is open on top.
   useDialog(rootRef, () => setExpanded(false), { enabled: !sheetOpen })
@@ -311,33 +323,39 @@ function NowPlaying({ book, miniRef, onSheet, sheetOpen }: {
 
   // Shared horizontal gutter so the header, stage and timeline line up edge to edge.
   const gutter = 'px-5 md:px-[clamp(28px,4.2vw,84px)]'
-  const glassBtn = 'grid h-11 w-11 place-items-center rounded-full border border-white/10 bg-black/35 backdrop-blur-xl transition-colors hover:bg-white/10 md:h-12 md:w-12'
+  const glassBtn = 'grid h-11 w-11 place-items-center rounded-full border border-white/10 bg-black/35 transition-colors hover:bg-white/10 md:h-12 md:w-12'
 
   return (
-    <motion.div
+    <div
       ref={rootRef}
       role="dialog"
       aria-modal="true"
       aria-label={`Now playing: ${book.title}`}
-      style={frame}
-      className={`fixed inset-0 z-50 overflow-y-auto bg-[#08060d] ${closing ? 'pointer-events-none' : ''}`}
+      className={`fixed inset-0 z-50 overflow-y-auto ${closing ? 'pointer-events-none' : ''}`}
     >
       {/* Backdrop: the book's own cover, blown up and defocused, so the whole screen takes
-          on its colours; books without art fall back to their hue gradient. */}
-      <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
-        {book.coverUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={book.coverUrl} alt="" className="absolute inset-0 h-full w-full scale-[1.4] object-cover opacity-80 blur-[90px] saturate-[1.4]" />
-        ) : (
-          <div className="absolute inset-0" style={{ backgroundImage: `radial-gradient(70% 90% at 20% 35%, hsl(${book.hue} 46% 28% / 0.8) 0%, transparent 70%), radial-gradient(60% 70% at 90% 0%, hsl(${book.hue + 28} 40% 22% / 0.5) 0%, transparent 70%), var(--bg-gradient)` }} />
-        )}
-        <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(8,6,13,0.55) 0%, rgba(8,6,13,0.3) 40%, rgba(8,6,13,0.82) 100%)' }} />
+          on its colours; books without art fall back to their hue gradient. The two boxes
+          are the shape that grows out of the mini player: one clips its top, one its bottom.
+          No `backdrop-blur` on anything above it: the wash is already blurred, and live
+          blurs are what made opening stutter on a phone. */}
+      <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden [--r:16px] md:[--r:20px]">
+        <div data-expand="top" className="absolute inset-[calc(-1*var(--r))] origin-top-left overflow-hidden rounded-t-[var(--r)]">
+          <div data-expand="bottom" className="absolute inset-0 overflow-hidden rounded-b-[var(--r)] bg-[#08060d]">
+            <div
+              className="absolute inset-0"
+              style={wash
+                ? { background: `url(${wash}) center / cover`, opacity: 0.8 }
+                : { backgroundImage: `radial-gradient(70% 90% at 20% 35%, hsl(${book.hue} 46% 28% / 0.8) 0%, transparent 70%), radial-gradient(60% 70% at 90% 0%, hsl(${book.hue + 28} 40% 22% / 0.5) 0%, transparent 70%), var(--bg-gradient)` }}
+            />
+            <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(8,6,13,0.55) 0%, rgba(8,6,13,0.3) 40%, rgba(8,6,13,0.82) 100%)' }} />
+          </div>
+        </div>
       </div>
 
       {/* A definite height (not min-height) on every size: the cover's slot below is a size
           container, and its `cqh` only resolves when the height chain above it is definite. */}
       <div className="relative flex h-full flex-col md:min-h-[600px]">
-        <motion.header style={rest} className={`flex shrink-0 items-center justify-between pt-[max(20px,env(safe-area-inset-top))] md:pt-[max(28px,env(safe-area-inset-top))] ${gutter}`}>
+        <header data-expand="rest" className={`flex shrink-0 items-center justify-between pt-[max(20px,env(safe-area-inset-top))] md:pt-[max(28px,env(safe-area-inset-top))] ${gutter}`}>
           <button type="button" aria-label="Collapse player" onClick={() => setExpanded(false)} className={glassBtn}>
             <ChevronDownIcon className="h-[22px] w-[22px]" />
           </button>
@@ -352,7 +370,7 @@ function NowPlaying({ book, miniRef, onSheet, sheetOpen }: {
               <CloseIcon className="h-[18px] w-[18px]" />
             </button>
           </div>
-        </motion.header>
+        </header>
 
         {/* Stage: cover, controls, and a chapter rail that runs the full height.
             Phones stack them, and the cover takes whatever height the controls leave: its
@@ -362,21 +380,21 @@ function NowPlaying({ book, miniRef, onSheet, sheetOpen }: {
             (`contents`) and the cover is sized off the viewport instead. */}
         <main className={`flex min-h-0 flex-1 flex-col gap-[clamp(10px,2dvh,20px)] py-[clamp(8px,1.6dvh,16px)] md:grid md:grid-cols-[auto_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:items-center md:gap-[clamp(28px,3.2vw,72px)] md:py-[clamp(16px,3vh,40px)] xl:grid-cols-[auto_minmax(0,1fr)_clamp(280px,22vw,400px)] ${gutter}`}>
           <div className="flex min-h-0 flex-1 items-center justify-center [container-type:size] md:contents">
-            <div ref={coverRef} className="w-[min(100cqw,100cqh,340px)] shrink-0 [--cover-r:20px] [@container_(max-height:87px)]:hidden md:w-[min(38vw,60vh)] md:[--cover-r:26px] xl:w-[min(30vw,62vh)]">
-              <motion.div style={cover} className="overflow-hidden shadow-[0_40px_120px_rgba(0,0,0,0.65)]">
-                <Cover
-                  book={book}
-                  rounded="rounded-none"
-                  titleClass="text-[clamp(13px,12cqmin,36px)] md:text-[clamp(28px,4vw,56px)]"
-                  className="w-full"
-                />
-              </motion.div>
+            <div className="w-[min(100cqw,100cqh,340px)] shrink-0 [@container_(max-height:87px)]:hidden md:w-[min(38vw,60vh)] xl:w-[min(30vw,62vh)]">
+              {/* Everything after it is `relative` too, or this shadow would fall on the title.
+                  Two copies: rounded like the mini cover once shrunk, and as it should be open. */}
+              <div data-expand="cover" className="relative origin-top-left">
+                <BigCover book={book} rounded="rounded-[21%]" />
+                <div data-expand="cover-open" className="absolute inset-0 rounded-[20px] shadow-[0_40px_120px_rgba(0,0,0,0.65)] md:rounded-[26px]">
+                  <BigCover book={book} rounded="rounded-[20px] md:rounded-[26px]" />
+                </div>
+              </div>
             </div>
           </div>
 
           {/* One column, one width: the scrubber, transport and option rows share both edges.
               Centred on phones, left-aligned beside the cover from md. */}
-          <motion.div style={rest} className="mx-auto flex w-full min-w-0 max-w-[560px] shrink-0 flex-col gap-[clamp(12px,2.6dvh,26px)] md:mx-0 md:shrink md:gap-[clamp(18px,3.2vh,40px)]">
+          <div data-expand="rest" className="relative mx-auto flex w-full min-w-0 max-w-[560px] shrink-0 flex-col gap-[clamp(12px,2.6dvh,26px)] md:mx-0 md:shrink md:gap-[clamp(18px,3.2vh,40px)]">
             <div className="flex flex-col items-center gap-1.5 text-center md:items-start md:gap-2.5 md:text-left">
               {multi && chapter && (
                 <div className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-accent-soft md:text-[12.5px]">
@@ -441,21 +459,21 @@ function NowPlaying({ book, miniRef, onSheet, sheetOpen }: {
                 onOpen={() => onSheet('speed')}
                 label={r => <>{r.toFixed(2)}×<span className="hidden sm:inline"> speed</span></>}
                 labelClass="min-w-0 flex-1"
-                className={`${pillBase} flex-1 gap-1 bg-black/30 px-1.5 py-1 text-white/85 backdrop-blur-xl md:gap-2 md:px-4`}
+                className={`${pillBase} flex-1 gap-1 bg-black/30 px-1.5 py-1 text-white/85 md:gap-2 md:px-4`}
                 stepClass="h-full w-10 rounded-[10px] text-[18px]"
               />
-              <button type="button" onClick={() => onSheet('sleep')} className={`${pillBase} flex min-w-0 flex-1 justify-center gap-2 px-3 backdrop-blur-xl min-[360px]:px-4 md:min-w-auto ${sleep.kind === 'off' ? 'bg-black/30 text-white/85 hover:bg-white/10' : 'bg-white/10 text-accent-soft'}`}>
+              <button type="button" onClick={() => onSheet('sleep')} className={`${pillBase} flex min-w-0 flex-1 justify-center gap-2 px-3 min-[360px]:px-4 md:min-w-auto ${sleep.kind === 'off' ? 'bg-black/30 text-white/85 hover:bg-white/10' : 'bg-white/10 text-accent-soft'}`}>
                 <MoonIcon className="h-[18px] w-[18px] shrink-0" /><span className="truncate">{sleepLabel(sleep)}</span>
               </button>
-              <div className={`${pillBase} hidden min-w-0 flex-1 gap-2.5 bg-black/30 px-4 text-white/85 backdrop-blur-xl md:flex`}>
+              <div className={`${pillBase} hidden min-w-0 flex-1 gap-2.5 bg-black/30 px-4 text-white/85 md:flex`}>
                 <VolumeIcon className="h-5 w-5 shrink-0" />
                 <Slider ariaLabel="Volume" fraction={volume} onChange={setVolume} />
               </div>
             </div>
-          </motion.div>
+          </div>
 
           {multi && (
-            <motion.section style={rest} aria-label="Chapters" className="hidden h-full min-h-0 flex-col overflow-hidden rounded-[22px] border border-white/10 bg-black/35 backdrop-blur-2xl xl:flex">
+            <section data-expand="rest" aria-label="Chapters" className="relative hidden h-full min-h-0 flex-col overflow-hidden rounded-[22px] border border-white/10 bg-black/35 xl:flex">
               <div className="flex shrink-0 items-baseline justify-between px-5 pb-2.5 pt-[18px]">
                 <h2 className="text-[18px] font-bold tracking-[-0.01em] text-ink">Chapters</h2>
                 <span className="text-[13px] text-white/60">{book.chapters.length} · {length(book.duration)}</span>
@@ -463,23 +481,23 @@ function NowPlaying({ book, miniRef, onSheet, sheetOpen }: {
               <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto px-2 pb-2">
                 <ChapterList chapters={book.chapters} position={time} rate={rate} started followCurrent showProgress rowClass="h-[52px] px-3" onSelect={goToChapter} />
               </div>
-            </motion.section>
+            </section>
           )}
         </main>
 
         {/* The whole book, edge to edge: one segment per chapter, each a jump target,
             numbered so it reads as the same position as the scrubber at book scale. */}
-        <motion.footer style={rest} className={`hidden shrink-0 flex-col gap-2.5 md:flex md:pb-[max(24px,env(safe-area-inset-bottom))] ${gutter}`}>
+        <footer data-expand="rest" className={`relative hidden shrink-0 flex-col gap-2.5 md:flex md:pb-[max(24px,env(safe-area-inset-bottom))] ${gutter}`}>
           <div className="flex items-baseline justify-between text-[13.5px] text-white/60">
             <span>Whole book · {bookPercent}% through</span>
             <span className="font-bold text-accent-soft">{timeLeft(book.duration - time, rate)}</span>
           </div>
           <ChapterSegments chapters={book.chapters} position={time} className="h-2.5" labels={multi} onSeek={multi ? goToChapter : undefined} />
-        </motion.footer>
+        </footer>
         {/* Phones have no footer bar; keep the bottom safe area clear. */}
         <div aria-hidden="true" className="h-[max(18px,env(safe-area-inset-bottom))] shrink-0 md:hidden" />
       </div>
-    </motion.div>
+    </div>
   )
 }
 
@@ -516,11 +534,13 @@ export function AudiobookPlayerChrome() {
   const { book, expanded } = useAudiobookPlayer()
   const [sheet, setSheet] = useState<SheetKind>(null)
   const miniRef = useRef<HTMLDivElement>(null)
+  // Made while the book is still in the mini player, so it is there when that opens.
+  const wash = useBlurredCover(book?.coverUrl)
   return (
     <>
       <PlayerNotice />
       <AnimatePresence>{book && <MiniPlayer key="mini" ref={miniRef} book={book} onSheet={setSheet} />}</AnimatePresence>
-      <AnimatePresence>{book && expanded && <NowPlaying key="full" book={book} miniRef={miniRef} onSheet={setSheet} sheetOpen={sheet != null} />}</AnimatePresence>
+      <AnimatePresence>{book && expanded && <NowPlaying key="full" book={book} wash={wash} miniRef={miniRef} onSheet={setSheet} sheetOpen={sheet != null} />}</AnimatePresence>
       <AnimatePresence>{sheet && <PlayerSheet key={sheet} kind={sheet} onClose={() => setSheet(null)} />}</AnimatePresence>
     </>
   )
