@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useMedia } from './MediaProvider'
@@ -10,6 +11,7 @@ import { HomeHero } from './HomeHero'
 import { PosterCard, CollectionCard, Row, SectionHeader } from './ReelCards'
 import { ContinueCard } from './ContinueCard'
 import { useFilteredLibrary, LibrarySection } from './library'
+import { AudiobookCard, inProgress } from './audiobooks/AudiobookCard'
 import { ListenCard } from './audiobooks/ListenCard'
 import { BookCard } from './books/BooksView'
 
@@ -30,8 +32,14 @@ export function HomeBody({
 
   const listening = useMemo(
     () => audiobooks
-      .filter(b => !b.finished && b.position > 30 && b.position < b.duration - 10)
+      .filter(b => inProgress(b, b.position))
       .sort((a, b) => (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0)),
+    [audiobooks],
+  )
+
+  // Newest first, like the shelf itself; the rest is one tap away under "See all".
+  const shelf = useMemo(
+    () => [...audiobooks].sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0)).slice(0, 18),
     [audiobooks],
   )
 
@@ -100,6 +108,16 @@ export function HomeBody({
           <section>
             <SectionHeader title="Recently added" />
             <Row>{recentlyAdded.map(t => <PosterCard key={t.id} title={t} showAddedDays />)}</Row>
+          </section>
+        )}
+
+        {showRows && shelf.length > 0 && (
+          <section>
+            <SectionHeader
+              title="Audiobooks"
+              action={<Link href="/media/audiobooks" aria-label="See all audiobooks" className="-my-2 py-2 text-[13.5px] font-semibold text-white/60 transition-colors hover:text-white">See all</Link>}
+            />
+            <Row>{shelf.map(b => <AudiobookCard key={b.id} book={b} className="w-[150px] shrink-0 md:w-[178px]" />)}</Row>
           </section>
         )}
 
